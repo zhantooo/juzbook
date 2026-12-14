@@ -31,6 +31,12 @@ on:
         default: false
   schedule:
     - cron: "30 21 * * *" # Алматы уақытымен түнгі 02:30
+  # Скрипт не осы файл `main`-ге өзгеріп түскенде бірден іске қосылады.
+  push:
+    branches: [main]
+    paths:
+      - scripts/book_pages_build.py
+      - .github/workflows/book-pages.yml
 
 concurrency:
   group: book-pages
