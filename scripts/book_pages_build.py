@@ -1,0 +1,406 @@
+"""Оқулықтың оригинал PDF-ін сайтта бет-бетімен ашылатын жеңіл суреттерге айналдырады.
+
+Не жасайды (әр кітапқа):
+  1. Сайттың каталогынан кітаптың тақырыптар ағашын алады (`/api/catalog`).
+  2. Оригинал PDF-ті сайттан жүктейді (`/api/catalog/books/<id>/pdf`).
+  3. Әр бетті WebP суретке айналдырады: 800 px және 1200 px.
+  4. Беттің мәтінін (сөздің орнымен) бөлек JSON-ға жазады: оқушы мәтінді
+     белгілеп, көшіре алуы үшін көрінбейтін қабат ретінде қолданылады.
+  5. Сайттағы әр тақырыптың PDF ішіндегі бетін табады (тақырып атауын
+     беттің мәтінінен іздейді).
+  6. Бәрін `<out>/books/pages/<bookId>/` қалтасына жазады, ең соңында
+     `manifest.json`. Манифест болса ғана кітап дайын деп саналады.
+
+`--upload` берілсе, әр кітап дайын болған сайын R2 қоймасына жүктеледі
+(`aws s3 cp`, R2-нің S3 үйлесімді мекенжайы арқылы). Сонда ұзақ жұмыс
+ортасында тоқтаса да, біткен кітаптар жоғалмайды.
+
+Жұмыс қайталанса, қоймада осы нұсқадағы манифесті бар кітап өткізіліп
+кетеді (`--force` берілмесе). Яғни скриптті қанша рет іске қосса да,
+тек жаңа не өзгерген кітаптар өңделеді.
+
+Қолданылуы:
+  python scripts/book_pages_build.py --subjects informatics,kazakh-history,world-history \
+      --out generated/book-pages [--books <id,id>] [--upload] [--force]
+
+Орта айнымалылары (--upload үшін):
+  R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET
+  NEXT_PUBLIC_BOOKS_BLOB_HOST — қоймадағы бар манифесті тексеру үшін.
+
+Тәуелділіктер: PyMuPDF (`pymupdf`), Pillow. Авторлық құқық: шыққан файлдар
+репозиторийге ешқашан салынбайды (`generated/` gitignore-да).
+"""
+
+import argparse
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+try:
+    import pymupdf as fitz
+except ImportError:  # ескі нұсқа
+    import fitz
+
+from PIL import Image
+
+# Нұсқа өзгерсе, барлық кітап қайта өңделеді.
+PIPELINE_VERSION = 1
+WIDTHS = (800, 1200)
+WEBP_QUALITY = 45
+RENDER_WIDTH = 1400
+TEXT_CHUNK = 16
+USER_AGENT = "juzbook-book-pages/1"
+
+FOLD = str.maketrans("әөүұқғіңһё", "аоуукгинхе")
+
+
+def log(*parts):
+    print(*parts, flush=True)
+
+
+def http_get(url, timeout=120):
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def http_exists(url):
+    request = urllib.request.Request(url, method="GET", headers={"User-Agent": USER_AGENT, "Cache-Control": "no-cache"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.read()
+    except urllib.error.HTTPError:
+        return None
+    except Exception:
+        return None
+
+
+# ── Каталог ─────────────────────────────────────────────────────────
+
+
+def load_catalog(site, catalog_file=""):
+    if catalog_file:
+        with io.open(catalog_file, encoding="utf-8") as handle:
+            data = json.load(handle)
+    else:
+        data = json.loads(http_get(f"{site}/api/catalog").decode("utf-8"))
+    return data.get("subjects", data)
+
+
+def walk_topics(book):
+    """Тақырыптарды кітаптағы ретімен береді (бөлім → тарау → тақырып)."""
+    for section in book.get("sections") or []:
+        for group in section.get("chapters") or []:
+            for topic in group.get("topics") or []:
+                yield section, group, topic
+
+
+# ── Мәтін және тақырып беттері ──────────────────────────────────────
+
+
+def norm(text):
+    text = (text or "").lower().translate(FOLD)
+    text = re.sub(r"[^0-9a-zа-я]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def title_keys(title):
+    words = norm(re.sub(r"^\s*§?\s*\d+[.)]?\s*", "", title or "")).split()
+    keys = []
+    for count in (7, 5, 3):
+        if len(words) >= count or (count == 3 and words):
+            phrase = " ".join(words[:count])
+            if len(phrase) >= 8 and phrase not in keys:
+                keys.append(phrase)
+    return keys
+
+
+def find_topic_pages(topics, page_line_texts):
+    """Әр тақырыптың бетін табады. Тақырыптар ретімен жүреді, бет кері кетпейді.
+
+    - Әр бетте қайталанатын жолдар (колонтитул: бөлім атауы, бет нөмірі) алынып тасталады.
+    - Мазмұн беті (бір бетте көп тақырып атауы тұрған бет) есептен шығарылады.
+    - Алдымен тақырыпша сияқты қысқа жол ізделеді, табылмаса — беттің кез келген жерінен.
+    """
+    total = len(page_line_texts)
+    frequency = {}
+    for lines in page_line_texts:
+        for line in set(lines):
+            frequency[line] = frequency.get(line, 0) + 1
+    repeated = {line for line, count in frequency.items() if count >= max(4, total // 10) and len(line) > 2}
+    clean_lines = [[line for line in lines if line and line not in repeated] for lines in page_line_texts]
+    # Қатар тұрған екі жолды біріктіреміз: ұзын тақырып екі жолға бөлініп кетуі мүмкін.
+    heading_lines = []
+    for lines in clean_lines:
+        joined = list(lines) + [f"{a} {b}" for a, b in zip(lines, lines[1:])]
+        heading_lines.append(joined)
+    page_texts = [" ".join(lines) for lines in clean_lines]
+
+    hits_per_page = [0] * total
+    keyed = [(topic, title_keys(topic.get("title")), norm(re.sub(r"^\s*§?\s*\d+[.)]?\s*", "", topic.get("title") or "")))
+             for topic in topics]
+    for _, keys, _ in keyed:
+        if not keys:
+            continue
+        for index, text in enumerate(page_texts):
+            if keys[0] in text:
+                hits_per_page[index] += 1
+    contents_pages = {index for index, hits in enumerate(hits_per_page) if hits >= 4}
+
+    def is_heading(line, full, key):
+        # Жол тақырып атауынан басталады және одан көп ұзын емес.
+        if not line.startswith(key):
+            return False
+        return len(line) <= len(full) + 24
+
+    result = {}
+    cursor = 0
+    for topic, keys, full in keyed:
+        found = None
+        for index in range(cursor, total):
+            if index in contents_pages:
+                continue
+            if any(is_heading(line, full, key) for key in keys for line in heading_lines[index]):
+                found = index
+                break
+        if found is None:
+            for key in keys:
+                for index in range(cursor, total):
+                    if index not in contents_pages and key in page_texts[index]:
+                        found = index
+                        break
+                if found is not None:
+                    break
+        if found is not None:
+            result[topic["id"]] = found + 1
+            cursor = found
+    # Табылмағандарға алдыңғы табылған тақырыптың бетін береміз.
+    last = None
+    filled = {}
+    for topic, _, _ in keyed:
+        page = result.get(topic["id"])
+        if page is None:
+            page = last
+        else:
+            last = page
+        filled[topic["id"]] = page
+    first_found = next((p for p in filled.values() if p), 1)
+    for key, value in filled.items():
+        if value is None:
+            filled[key] = first_found
+    return filled, len(result), sorted(p + 1 for p in contents_pages)
+
+
+def page_lines(page):
+    """Беттегі мәтін жолдары: [x%, y%, w%, h%, мәтін]."""
+    width, height = page.rect.width, page.rect.height
+    lines = []
+    data = page.get_text("dict")
+    for block in data.get("blocks", []):
+        for line in block.get("lines", []):
+            text = "".join(span.get("text", "") for span in line.get("spans", [])).strip()
+            if not text:
+                continue
+            x0, y0, x1, y1 = line["bbox"]
+            if line.get("dir", (1, 0))[0] < 0.9:
+                continue  # бұрылған жолдар (су таңбасы) мәтін қабатына кірмейді
+            lines.append([
+                round(x0 / width * 100, 2),
+                round(y0 / height * 100, 2),
+                round((x1 - x0) / width * 100, 2),
+                round((y1 - y0) / height * 100, 2),
+                text,
+            ])
+    return lines
+
+
+# ── Бір кітап ───────────────────────────────────────────────────────
+
+
+def build_book(book, subject, pdf_bytes, out_dir):
+    shutil.rmtree(out_dir, ignore_errors=True)
+    os.makedirs(os.path.join(out_dir, "text"), exist_ok=True)
+
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    page_count = doc.page_count
+    sizes = []
+    all_lines = []
+    page_texts = []
+    aspect = None
+
+    for index in range(page_count):
+        page = doc[index]
+        rect = page.rect
+        if aspect is None:
+            aspect = round(rect.height / rect.width, 5)
+        zoom = RENDER_WIDTH / rect.width
+        pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
+        image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+        row = []
+        for width in WIDTHS:
+            height = round(image.height * width / image.width)
+            resized = image.resize((width, height), Image.LANCZOS)
+            target = os.path.join(out_dir, f"{index + 1:03d}-{width}.webp")
+            resized.save(target, "WEBP", quality=WEBP_QUALITY, method=5)
+            row.append(round(os.path.getsize(target) / 1024, 1))
+        sizes.append(row)
+        lines = page_lines(page)
+        all_lines.append(lines)
+        page_texts.append([norm(line[4]) for line in lines])
+
+    for chunk in range(0, page_count, TEXT_CHUNK):
+        with io.open(os.path.join(out_dir, "text", f"{chunk // TEXT_CHUNK:02d}.json"), "w", encoding="utf-8") as handle:
+            json.dump(all_lines[chunk:chunk + TEXT_CHUNK], handle, ensure_ascii=False, separators=(",", ":"))
+
+    topics = [topic for _, _, topic in walk_topics(book)]
+    topic_pages, matched, contents_pages = find_topic_pages(topics, page_texts)
+    text_pages = sum(1 for lines in page_texts if len(" ".join(lines)) > 40)
+
+    manifest = {
+        "version": PIPELINE_VERSION,
+        "bookId": book["id"],
+        "title": book.get("title"),
+        "subjectId": subject.get("id"),
+        "pages": page_count,
+        "aspect": aspect,
+        "widths": list(WIDTHS),
+        "textChunk": TEXT_CHUNK,
+        "sizes": sizes,
+        "topicPages": topic_pages,
+        "stats": {
+            "topics": len(topics),
+            "topicsMatched": matched,
+            "contentsPages": contents_pages,
+            "pagesWithText": text_pages,
+        },
+        "builtAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    with io.open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as handle:
+        json.dump(manifest, handle, ensure_ascii=False, separators=(",", ":"))
+    doc.close()
+    return manifest
+
+
+# ── R2 жүктеу ───────────────────────────────────────────────────────
+
+
+def upload_book(out_dir, book_id):
+    account = os.environ["R2_ACCOUNT_ID"]
+    bucket = os.environ["R2_BUCKET"]
+    endpoint = f"https://{account}.r2.cloudflarestorage.com"
+    prefix = f"s3://{bucket}/books/pages/{book_id}"
+    env = dict(os.environ)
+    env["AWS_ACCESS_KEY_ID"] = os.environ["R2_ACCESS_KEY_ID"]
+    env["AWS_SECRET_ACCESS_KEY"] = os.environ["R2_SECRET_ACCESS_KEY"]
+    env.setdefault("AWS_DEFAULT_REGION", "auto")
+    base = ["aws", "s3", "--endpoint-url", endpoint]
+
+    def run(args):
+        subprocess.run(base + args, check=True, env=env, stdout=subprocess.DEVNULL)
+
+    # Алдымен суреттер мен мәтін, манифест ең соңында: манифест бар болса,
+    # кітаптың барлық файлы орнында деген сөз.
+    run(["cp", out_dir, prefix, "--recursive", "--exclude", "*", "--include", "*.webp",
+         "--content-type", "image/webp", "--cache-control", "public, max-age=604800"])
+    run(["cp", os.path.join(out_dir, "text"), f"{prefix}/text", "--recursive",
+         "--content-type", "application/json", "--cache-control", "public, max-age=86400"])
+    run(["cp", os.path.join(out_dir, "manifest.json"), f"{prefix}/manifest.json",
+         "--content-type", "application/json", "--cache-control", "public, max-age=300"])
+
+
+def already_built(book_id):
+    host = (os.environ.get("NEXT_PUBLIC_BOOKS_BLOB_HOST") or "").strip()
+    if not host:
+        return False
+    raw = http_exists(f"https://{host}/books/pages/{book_id}/manifest.json")
+    if not raw:
+        return False
+    try:
+        return json.loads(raw.decode("utf-8")).get("version") == PIPELINE_VERSION
+    except Exception:
+        return False
+
+
+# ── Негізгі ─────────────────────────────────────────────────────────
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--site", default=os.environ.get("JUZBOOK_SITE_URL", "https://juzbook.vercel.app"))
+    parser.add_argument("--subjects", default="informatics,kazakh-history,world-history")
+    parser.add_argument("--books", default="", help="тек осы кітаптар (id, үтірмен)")
+    parser.add_argument("--out", default="generated/book-pages")
+    parser.add_argument("--pdf-dir", default="", help="PDF-тер дайын жатқан қалта (<id>.pdf), сайттан жүктемеу үшін")
+    parser.add_argument("--catalog-file", default="", help="каталог JSON файлы (сайтқа қол жетпесе)")
+    parser.add_argument("--upload", action="store_true")
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--keep", action="store_true", help="жүктегеннен кейін жергілікті файлдарды өшірмеу")
+    args = parser.parse_args()
+
+    site = args.site.rstrip("/")
+    wanted_subjects = {s.strip() for s in args.subjects.split(",") if s.strip()}
+    wanted_books = {b.strip() for b in args.books.split(",") if b.strip()}
+
+    subjects = load_catalog(site, args.catalog_file)
+    jobs = []
+    for subject in subjects:
+        if wanted_subjects and subject.get("id") not in wanted_subjects:
+            continue
+        for book in subject.get("books") or []:
+            if wanted_books and book["id"] not in wanted_books:
+                continue
+            if not book.get("hasPdf", True):
+                continue
+            jobs.append((subject, book))
+
+    log(f"Кітаптар: {len(jobs)}")
+    report = []
+    failed = 0
+    for number, (subject, book) in enumerate(jobs, 1):
+        book_id = book["id"]
+        title = book.get("title")
+        prefix = f"[{number}/{len(jobs)}] {title} ({book_id})"
+        if args.upload and not args.force and already_built(book_id):
+            log(f"{prefix}: дайын, өткізілді")
+            continue
+        try:
+            started = time.time()
+            local_pdf = os.path.join(args.pdf_dir, f"{book_id}.pdf") if args.pdf_dir else ""
+            if local_pdf and os.path.exists(local_pdf):
+                pdf_bytes = open(local_pdf, "rb").read()
+            else:
+                pdf_bytes = http_get(f"{site}/api/catalog/books/{book_id}/pdf", timeout=300)
+            out_dir = os.path.join(args.out, "books", "pages", book_id)
+            manifest = build_book(book, subject, pdf_bytes, out_dir)
+            stats = manifest["stats"]
+            avg = sum(row[0] for row in manifest["sizes"]) / max(1, manifest["pages"])
+            log(f"{prefix}: {manifest['pages']} бет, тақырып {stats['topicsMatched']}/{stats['topics']} табылды, "
+                f"мәтінді бет {stats['pagesWithText']}, бет ~{avg:.0f} КБ, {time.time() - started:.0f} с")
+            if args.upload:
+                upload_book(out_dir, book_id)
+                if not already_built(book_id):
+                    raise RuntimeError("жүктелген манифест қоймадан оқылмады")
+                log(f"{prefix}: қоймаға жүктелді және тексерілді")
+                if not args.keep:
+                    shutil.rmtree(out_dir, ignore_errors=True)
+            report.append({"id": book_id, "title": title, **stats, "pages": manifest["pages"]})
+        except Exception as error:  # бір кітаптың қатесі қалғанын тоқтатпайды
+            failed += 1
+            log(f"{prefix}: ҚАТЕ — {error}")
+
+    os.makedirs(args.out, exist_ok=True)
+    with io.open(os.path.join(args.out, "report.json"), "w", encoding="utf-8") as handle:
+        json.dump(report, handle, ensure_ascii=False, indent=1)
+    log(f"Дайын: {len(report)}, қате: {failed}")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
