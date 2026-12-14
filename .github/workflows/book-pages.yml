@@ -1,0 +1,91 @@
+# Кітап беттерін фонда дайындау.
+#
+# Сайттағы PDF-ті алып, әр бетті жеңіл WebP суретке айналдырады (800 және
+# 1200 px), көрінбейтін мәтін қабатын және тақырып → бет кестесін жасап,
+# R2 қоймасына `books/pages/<bookId>/` жолымен жүктейді. Оқу беті осы
+# файлдарды `/books/pages/<bookId>/manifest.json` арқылы оқиды.
+#
+# Жұмыс қайталанса қауіпсіз: қоймада дайын тұрған кітап (manifest нұсқасы
+# сәйкес келсе) өткізіліп кетеді, `force` берілсе ғана қайта жасалады.
+# Әр түні өзі іске қосылады — сайтқа жаңа кітап қосылса, келесі түні
+# оның беттері де дайын болады.
+#
+# Керек құпиялар (Settings → Secrets and variables → Actions):
+#   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET,
+#   NEXT_PUBLIC_BOOKS_BLOB_HOST (мысалы pub-xxxx.r2.dev)
+# Қаласаңыз айнымалы: JUZBOOK_SITE_URL (әдепкі https://juzbook.vercel.app)
+name: Кітап беттері
+
+on:
+  workflow_dispatch:
+    inputs:
+      subjects:
+        description: "Пәндер (үтірмен)"
+        default: "informatics,kazakh-history,world-history"
+      books:
+        description: "Тек осы кітаптар (id, үтірмен; бос болса — пәннің бәрі)"
+        default: ""
+      force:
+        description: "Дайын тұрған кітаптарды да қайта жасау"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "30 21 * * *" # Алматы уақытымен түнгі 02:30
+
+concurrency:
+  group: book-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Беттерді жасау және жүктеу
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+
+    env:
+      JUZBOOK_SITE_URL: ${{ vars.JUZBOOK_SITE_URL || 'https://juzbook.vercel.app' }}
+      NEXT_PUBLIC_BOOKS_BLOB_HOST: ${{ secrets.NEXT_PUBLIC_BOOKS_BLOB_HOST || vars.NEXT_PUBLIC_BOOKS_BLOB_HOST }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Құпияларды тексеру
+        run: |
+          missing=""
+          for name in R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY NEXT_PUBLIC_BOOKS_BLOB_HOST; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Құпиялар берілмеген:$missing"
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Тәуелділіктер
+        run: pip install "pymupdf>=1.24" "pillow>=10"
+
+      - name: Беттерді жасау
+        env:
+          INPUT_SUBJECTS: ${{ github.event.inputs.subjects || 'informatics,kazakh-history,world-history' }}
+          INPUT_BOOKS: ${{ github.event.inputs.books }}
+          INPUT_FORCE: ${{ github.event.inputs.force }}
+        run: |
+          args=(--upload --subjects "$INPUT_SUBJECTS")
+          if [ -n "$INPUT_BOOKS" ]; then args+=(--books "$INPUT_BOOKS"); fi
+          if [ "$INPUT_FORCE" = "true" ]; then args+=(--force); fi
+          python scripts/book_pages_build.py "${args[@]}"
+
+      - name: Есеп
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: book-pages-report
+          path: generated/book-pages/report.json
+          if-no-files-found: ignore

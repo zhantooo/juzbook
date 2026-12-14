@@ -12,6 +12,7 @@ import { SourceAttributionBadge } from "@/components/books/source-attribution-ba
 import { ReaderFlashcardsCard } from "@/components/flashcards/reader-flashcards-card";
 import { PlannerSidebarCard } from "@/components/planner/planner-sidebar-card";
 import { ContentRenderer } from "@/components/reader/content-renderer";
+import { PAGE_BOOK_SUBJECTS, PageBookViewer, usePageBookManifest } from "@/components/reader/page-book-viewer";
 import { SiteHeader } from "@/components/site/site-header";
 import { useAuth } from "@/components/state/auth-context";
 import { useCatalog } from "@/components/state/catalog-context";
@@ -58,6 +59,13 @@ const palette = [
 ] as const;
 
 const PINNED_COLOR_KEY = "juzbook-pinned-highlight-color";
+
+/**
+ * «Оригинал PDF ашу» батырмасы мен PDF терезесі уақытша жасырылған:
+ * кітаптар енді түпнұсқа беттерімен сайттың өзінде көрсетіледі.
+ * Қайта қосу үшін `true` деп қойыңыз.
+ */
+const SHOW_ORIGINAL_PDF = false;
 const allowedColors = new Set<string>(palette.map((item) => item.color));
 const audioVoices = [
   { id: "kk-KZ-AigulNeural", label: "Қазақша әйел дауысы", browserHints: ["aigul", "female", "әйел"], lang: "kk-KZ" },
@@ -332,6 +340,17 @@ export function ReaderWorkspace({
 
   const chapterIdValue = resolved?.chapter.id ?? "";
   const isAdmin = session?.role === "ADMIN" || session?.role === "SUPERADMIN";
+
+  /**
+   * Информатика мен тарих кітаптары мәтін ретінде емес, түпнұсқа беттерімен
+   * көрсетіледі. Беттер әлі дайындалмаған кітапта (манифест жоқ) бұрынғы
+   * мәтін көрінісі қалады. Әкімші мәтінді түзетіп отырғанда — редактор.
+   */
+  const pageBookEnabled = Boolean(resolved && PAGE_BOOK_SUBJECTS.has(resolved.subject.id) && resolved.book.hasPdf);
+  const pageBookManifest = usePageBookManifest(bookId, pageBookEnabled);
+  const isPageBookLoading = pageBookEnabled && pageBookManifest === undefined;
+  const pageBook = pageBookManifest && !isEditingTopic ? pageBookManifest : null;
+  const [pageJump, setPageJump] = useState<{ page: number; n: number } | null>(null);
   // Конспект, тест, маркер панелі — оқушының құралы. Әкімші кітапты
   // тексеріп не түзетіп отырғанда ол тек орын алады, сондықтан жасырылады.
   const showStudyPanel = !isAdmin;
@@ -1213,6 +1232,14 @@ export function ReaderWorkspace({
       return;
     }
 
+    const page = pageBook?.topicPages[topicId];
+    if (page) {
+      // Бетке бірден өтеміз, мекенжай мен оң жақ панель артынан жаңарады.
+      setPageJump((previous) => ({ page, n: (previous?.n ?? 0) + 1 }));
+      router.push(`/books/${resolved.book.id}/chapters/${topicId}?subject=${resolved.subject.id}`, { scroll: false });
+      return;
+    }
+
     router.push(`/books/${resolved.book.id}/chapters/${topicId}?subject=${resolved.subject.id}`);
   }
 
@@ -1390,9 +1417,16 @@ export function ReaderWorkspace({
               }`}
               style={active ? { borderColor: activeBookTheme.border, background: activeBookTheme.soft } : undefined}
             >
-              <p className="text-[0.82rem] font-medium leading-5">
-                {topic.title}
-                {completed ? <span className="ml-2 inline-block h-2 w-2 rounded-full bg-emerald-500" /> : null}
+              <p className="flex items-start justify-between gap-2 text-[0.82rem] font-medium leading-5">
+                <span>
+                  {topic.title}
+                  {completed ? <span className="ml-2 inline-block h-2 w-2 rounded-full bg-emerald-500" /> : null}
+                </span>
+                {pageBook?.topicPages[topic.id] ? (
+                  <span className="shrink-0 text-[0.7rem] font-semibold tabular-nums text-slate-400 dark:text-zinc-500">
+                    {pageBook.topicPages[topic.id]}-бет
+                  </span>
+                ) : null}
               </p>
             </button>
           );
@@ -1551,10 +1585,14 @@ export function ReaderWorkspace({
                     <div className="min-w-0">
                       <p className="text-sm leading-6 text-slate-500 dark:text-zinc-400">{resolved.subject.name}</p>
                       <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] text-slate-950 dark:text-zinc-50 md:text-5xl">{resolved.chapter.title}</h1>
-                      <p className="mt-4 max-w-4xl text-base leading-8 text-slate-600 dark:text-zinc-400">{resolved.chapter.excerpt}</p>
+                      {pageBook || isPageBookLoading ? null : (
+                        <p className="mt-4 max-w-4xl text-base leading-8 text-slate-600 dark:text-zinc-400">{resolved.chapter.excerpt}</p>
+                      )}
                     </div>
                   </div>
 
+                  {pageBook || isPageBookLoading ? null : (
+                  <>
                   <div className="relative z-10 mt-6">
                     <label className="relative block">
                       <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -1593,6 +1631,8 @@ export function ReaderWorkspace({
                       </div>
                     </div>
                   ) : null}
+                  </>
+                  )}
 
                   {isAdmin ? (
                     <div className="relative z-10 mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-sky-300 bg-sky-50/70 px-4 py-3 dark:border-cyan-500/40 dark:bg-cyan-500/10">
@@ -1634,7 +1674,17 @@ export function ReaderWorkspace({
                     </div>
                   ) : null}
 
-                  {isAdmin && isEditingTopic ? (
+                  {pageBook ? (
+                    <PageBookViewer
+                      key={pageBook.bookId}
+                      bookId={pageBook.bookId}
+                      manifest={pageBook}
+                      initialPage={pageBook.topicPages[resolved.chapter.id] ?? 1}
+                      jump={pageJump}
+                    />
+                  ) : isPageBookLoading && !isEditingTopic ? (
+                    <div className="relative z-10 mx-auto mt-10 aspect-[1/1.414] w-full max-w-[900px] animate-pulse rounded-md bg-slate-100 dark:bg-zinc-900" />
+                  ) : isAdmin && isEditingTopic ? (
                     // Мәтін кітаптағы қалпында тұрады, оны тікелей осы жерде түзетеміз;
                     // барлық құрал оң жақ бағанда.
                     <div className="relative z-10 mt-6 min-w-0">
@@ -1781,7 +1831,7 @@ export function ReaderWorkspace({
                     Осы жерде тест дайындап, маркерлерді қарап, конспект жазып отыра аласыз.
                   </p>
 
-                  {resolved.book.hasPdf ? (
+                  {SHOW_ORIGINAL_PDF && resolved.book.hasPdf ? (
                     <div className="mt-5 rounded-3xl border border-slate-200/80 bg-slate-50 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
                       <p className="text-sm font-semibold">Оригинал кітап</p>
                       <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-zinc-400">
@@ -2262,7 +2312,7 @@ export function ReaderWorkspace({
             <ArrowUp className="h-5 w-5" />
           </button>
         ) : null}
-        {resolved?.book.hasPdf && isPdfOpen ? (
+        {SHOW_ORIGINAL_PDF && resolved?.book.hasPdf && isPdfOpen ? (
           <div className="fixed inset-0 z-[80] bg-slate-950/70 p-3 backdrop-blur-sm md:p-6" role="dialog" aria-modal="true">
             <div className="mx-auto flex h-full max-w-6xl flex-col overflow-hidden rounded-panel border border-white/20 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-zinc-800">
