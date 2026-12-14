@@ -291,14 +291,35 @@ def build_book(book, subject, pdf_bytes, out_dir):
 # ── R2 жүктеу ───────────────────────────────────────────────────────
 
 
+def r2_config():
+    """R2 баптауларын оқиды және тазалайды.
+
+    Құпияға кейде артық нәрсе ілесіп кетеді: бос орын, жаңа жол немесе
+    бүкіл мекенжай (`https://<id>.r2.cloudflarestorage.com`). Account ID —
+    32 таңбалы он алтылық код, сондықтан соны ғана іздеп аламыз.
+    """
+    raw_account = os.environ.get("R2_ACCOUNT_ID") or ""
+    match = re.search(r"[0-9a-fA-F]{32}", raw_account)
+    if not match:
+        raise SystemExit("R2_ACCOUNT_ID дұрыс емес: 32 таңбалы Account ID керек (Cloudflare → R2 → Account Details).")
+    bucket = (os.environ.get("R2_BUCKET") or "").strip().strip("/")
+    bucket = re.sub(r"^s3://", "", bucket)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,62}", bucket):
+        raise SystemExit("R2_BUCKET дұрыс емес: қойманың атауы ғана керек (кіші латын әріптері, сандар, сызықша).")
+    key_id = (os.environ.get("R2_ACCESS_KEY_ID") or "").strip()
+    secret = (os.environ.get("R2_SECRET_ACCESS_KEY") or "").strip()
+    if not key_id or not secret:
+        raise SystemExit("R2_ACCESS_KEY_ID және R2_SECRET_ACCESS_KEY берілмеген.")
+    return match.group(0).lower(), bucket, key_id, secret
+
+
 def upload_book(out_dir, book_id):
-    account = os.environ["R2_ACCOUNT_ID"]
-    bucket = os.environ["R2_BUCKET"]
+    account, bucket, key_id, secret = r2_config()
     endpoint = f"https://{account}.r2.cloudflarestorage.com"
     prefix = f"s3://{bucket}/books/pages/{book_id}"
     env = dict(os.environ)
-    env["AWS_ACCESS_KEY_ID"] = os.environ["R2_ACCESS_KEY_ID"]
-    env["AWS_SECRET_ACCESS_KEY"] = os.environ["R2_SECRET_ACCESS_KEY"]
+    env["AWS_ACCESS_KEY_ID"] = key_id
+    env["AWS_SECRET_ACCESS_KEY"] = secret
     env.setdefault("AWS_DEFAULT_REGION", "auto")
     base = ["aws", "s3", "--endpoint-url", endpoint]
 
@@ -316,7 +337,7 @@ def upload_book(out_dir, book_id):
 
 
 def already_built(book_id):
-    host = (os.environ.get("NEXT_PUBLIC_BOOKS_BLOB_HOST") or "").strip()
+    host = re.sub(r"^https?://", "", (os.environ.get("NEXT_PUBLIC_BOOKS_BLOB_HOST") or "").strip()).strip("/")
     if not host:
         return False
     raw = http_exists(f"https://{host}/books/pages/{book_id}/manifest.json")
@@ -348,6 +369,9 @@ def main():
     wanted_subjects = {s.strip() for s in args.subjects.split(",") if s.strip()}
     wanted_books = {b.strip() for b in args.books.split(",") if b.strip()}
 
+    if args.upload:
+        r2_config()  # баптау қате болса, бірден тоқтаймыз — 29 кітапты бекер өңдемеу үшін
+
     subjects = load_catalog(site, args.catalog_file)
     jobs = []
     for subject in subjects:
@@ -363,6 +387,8 @@ def main():
     log(f"Кітаптар: {len(jobs)}")
     report = []
     failed = 0
+    uploaded = 0
+    upload_failures = 0
     for number, (subject, book) in enumerate(jobs, 1):
         book_id = book["id"]
         title = book.get("title")
@@ -384,7 +410,15 @@ def main():
             log(f"{prefix}: {manifest['pages']} бет, тақырып {stats['topicsMatched']}/{stats['topics']} табылды, "
                 f"мәтінді бет {stats['pagesWithText']}, бет ~{avg:.0f} КБ, {time.time() - started:.0f} с")
             if args.upload:
-                upload_book(out_dir, book_id)
+                try:
+                    upload_book(out_dir, book_id)
+                except Exception:
+                    upload_failures += 1
+                    if upload_failures >= 2 and not uploaded:
+                        log("Қоймаға екі рет қатарынан жүктелмеді, R2 құпияларын тексеріңіз. Жұмыс тоқтатылды.")
+                        sys.exit(1)
+                    raise
+                uploaded += 1
                 if not already_built(book_id):
                     raise RuntimeError("жүктелген манифест қоймадан оқылмады")
                 log(f"{prefix}: қоймаға жүктелді және тексерілді")
