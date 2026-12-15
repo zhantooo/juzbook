@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Loader2, Search, Sparkles } from "lucide-react";
+import { useRef, useState } from "react";
+import { Loader2, Search, Sparkles, X } from "lucide-react";
 import { foldKazakh, splitSearchWords } from "@/lib/search-folding";
 import { loadTextChunk, type PageBookManifest, type PageMark, type TextLine } from "@/components/reader/page-book-viewer";
 
@@ -166,6 +166,7 @@ export function PageBookSearch({
   manifest,
   topicOrder,
   onPick,
+  onClear,
   accentColor
 }: {
   bookId: string;
@@ -174,6 +175,8 @@ export function PageBookSearch({
   /** Кітаптағы тақырыптар ретімен — үзіндіні тақырыптың бет аралығынан іздеу үшін. */
   topicOrder: string[];
   onPick: (hit: PageSearchHit) => void;
+  /** Іздеу өрісі тазаланғанда — беттегі іздеу белгілерін алып тастау үшін. */
+  onClear?: () => void;
   accentColor?: string;
 }) {
   const [term, setTerm] = useState("");
@@ -181,6 +184,20 @@ export function PageBookSearch({
   const [wordHits, setWordHits] = useState<PageSearchHit[] | null>(null);
   const [meaningHits, setMeaningHits] = useState<PageSearchHit[] | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
+  // Әр іздеудің нөмірі: өріс тазаланса, кешігіп келген нәтиже қайта шықпайды.
+  const runRef = useRef(0);
+
+  function changeTerm(value: string) {
+    setTerm(value);
+    if (!value.trim()) {
+      runRef.current += 1;
+      setWordHits(null);
+      setMeaningHits(null);
+      setActiveKey(null);
+      setBusy(false);
+      onClear?.();
+    }
+  }
 
   function topicRange(chapterId: string) {
     const start = manifest.topicPages[chapterId];
@@ -205,11 +222,15 @@ export function PageBookSearch({
     if (query.length < 2) {
       return;
     }
+    const run = ++runRef.current;
     setBusy(true);
     setActiveKey(null);
     try {
       const pages = await loadAllText(bookId, manifest);
       const words = searchWords(pages, query);
+      if (run !== runRef.current) {
+        return;
+      }
       setWordHits(words);
 
       let meaning: PageSearchHit[] = [];
@@ -242,9 +263,13 @@ export function PageBookSearch({
         // Мағыналық іздеу істемесе, сөз бойынша нәтиже жеткілікті.
         meaning = [];
       }
-      setMeaningHits(meaning);
+      if (run === runRef.current) {
+        setMeaningHits(meaning);
+      }
     } finally {
-      setBusy(false);
+      if (run === runRef.current) {
+        setBusy(false);
+      }
     }
   }
 
@@ -281,10 +306,21 @@ export function PageBookSearch({
         <input
           value={term}
           spellCheck={false}
-          onChange={(event) => setTerm(event.target.value)}
+          onChange={(event) => changeTerm(event.target.value)}
           placeholder="Сөз не сұрақ жазыңыз"
-          className="h-11 w-full rounded-2xl border border-slate-200 bg-white pl-10 pr-11 text-sm outline-none transition focus:border-sky-300 dark:border-zinc-800 dark:bg-zinc-900 dark:focus:border-cyan-500/50"
+          className="h-11 w-full rounded-2xl border border-slate-200 bg-white pl-10 pr-20 text-sm outline-none transition focus:border-sky-300 dark:border-zinc-800 dark:bg-zinc-900 dark:focus:border-cyan-500/50"
         />
+        {term ? (
+          <button
+            type="button"
+            onClick={() => changeTerm("")}
+            className="absolute right-11 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            aria-label="Тазалау"
+            title="Тазалау"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        ) : null}
         <button
           type="submit"
           disabled={busy || term.trim().length < 2}

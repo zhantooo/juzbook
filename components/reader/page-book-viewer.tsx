@@ -532,12 +532,12 @@ export function PageBookViewer({
   return (
     <div data-page-book="true" className="relative z-10 mt-6 min-w-0">
       <div className="sticky top-20 z-20 mb-4 flex items-center justify-center gap-2">
-        <div className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white/95 px-2 py-1.5 text-sm shadow-sm backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
+        <div className="inline-flex max-w-full items-center gap-0.5 whitespace-nowrap rounded-full border sm:gap-1 border-slate-200 bg-white/95 px-2 py-1.5 text-sm shadow-sm backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
           <button
             type="button"
             onClick={() => scrollToPage(1, "instant")}
             disabled={currentPage <= 1}
-            className="rounded-full p-1.5 text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="rounded-full p-1 text-slate-600 transition sm:p-1.5 hover:bg-slate-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800"
             aria-label="Кітаптың басына"
             title="Кітаптың басына"
           >
@@ -547,7 +547,7 @@ export function PageBookViewer({
             type="button"
             onClick={() => scrollToPage(currentPage - 1)}
             disabled={currentPage <= 1}
-            className="rounded-full p-1.5 text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="rounded-full p-1 text-slate-600 transition sm:p-1.5 hover:bg-slate-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800"
             aria-label="Алдыңғы бет"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -560,14 +560,14 @@ export function PageBookViewer({
                 scrollToPage(page, Math.abs(page - currentPage) > 2 ? "instant" : "smooth");
               }
             }}
-            className="flex items-center gap-1.5 px-1 text-slate-600 dark:text-zinc-300"
+            className="flex items-center gap-1 px-0.5 text-slate-600 sm:gap-1.5 sm:px-1 dark:text-zinc-300"
           >
-            <span>Бет</span>
+            <span className="hidden sm:inline">Бет</span>
             <input
               value={pageInput}
               inputMode="numeric"
               onChange={(event) => setPageInput(event.target.value.replace(/\D/g, "").slice(0, 4))}
-              className="w-12 rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-center font-semibold text-slate-900 outline-none focus:border-sky-300 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
+              className="w-10 rounded-lg sm:w-12 border border-slate-200 bg-white px-1.5 py-0.5 text-center font-semibold text-slate-900 outline-none focus:border-sky-300 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
               aria-label="Бет нөмірі"
             />
             <span>/ {total}</span>
@@ -576,7 +576,7 @@ export function PageBookViewer({
             type="button"
             onClick={() => scrollToPage(currentPage + 1)}
             disabled={currentPage >= total}
-            className="rounded-full p-1.5 text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="rounded-full p-1 text-slate-600 transition sm:p-1.5 hover:bg-slate-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800"
             aria-label="Келесі бет"
           >
             <ChevronRight className="h-4 w-4" />
@@ -585,7 +585,7 @@ export function PageBookViewer({
             type="button"
             onClick={() => scrollToPage(total, "instant")}
             disabled={currentPage >= total}
-            className="rounded-full p-1.5 text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="rounded-full p-1 text-slate-600 transition sm:p-1.5 hover:bg-slate-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800"
             aria-label="Кітаптың соңына"
             title="Кітаптың соңына"
           >
@@ -595,10 +595,11 @@ export function PageBookViewer({
             <button
               type="button"
               onClick={onNextTopic}
-              className="ml-1 inline-flex items-center gap-1 rounded-full bg-slate-900 px-3 py-1 text-xs font-semibold text-white transition hover:bg-slate-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
+              className="ml-0.5 inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-1 sm:ml-1 sm:px-3 text-xs font-semibold text-white transition hover:bg-slate-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
               title="Келесі тақырыпқа өту"
             >
-              Келесі тақырып
+              <span className="sm:hidden">Келесі</span>
+              <span className="hidden sm:inline">Келесі тақырып</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           ) : null}
