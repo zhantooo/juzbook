@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { CSSProperties } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, ArrowUp, BookOpenText, CheckCircle2, ChevronDown, ChevronRight, FileText, Gauge, Highlighter, Pause, Play, Search, Sparkles, Square, Trash2, Podcast, BrainCircuit, PencilLine, Save, X } from "lucide-react";
+import { ArrowRight, ArrowUp, BookOpenText, CheckCircle2, ChevronDown, ChevronRight, FileText, ListTree, Gauge, Highlighter, Pause, Play, Search, Sparkles, Square, Trash2, Podcast, BrainCircuit, PencilLine, Save, X } from "lucide-react";
 import { RouteGuard } from "@/components/auth/route-guard";
 import { ChapterEditor } from "@/components/admin/chapter-editor";
 import { SourceAttributionBadge } from "@/components/books/source-attribution-badge";
@@ -31,6 +31,26 @@ import type { ChapterRecord, SubjectRecord } from "@/lib/types";
 import type { HighlightColor, HighlightRecord } from "@/lib/types";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { useAudioWordHighlight, type AudioMark } from "@/components/reader/use-audio-word-highlight";
+
+/** Телефонда бүйір панельдер төменнен шығатын парақ болып ашылады. */
+const MOBILE_SHEET_CLASS =
+  "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-[60] max-lg:max-h-[82vh] max-lg:overflow-y-auto max-lg:overscroll-contain max-lg:rounded-b-none max-lg:rounded-t-3xl max-lg:bg-white max-lg:pt-3 max-lg:shadow-2xl dark:max-lg:bg-zinc-900";
+
+function MobileSheetHeader({ title, onClose }: { title: string; onClose: () => void }) {
+  return (
+    <div className="sticky -top-3 z-10 -mx-5 mb-3 flex items-center justify-between bg-inherit px-5 pb-2 pt-1 lg:hidden">
+      <span className="text-sm font-semibold">{title}</span>
+      <button
+        type="button"
+        onClick={onClose}
+        className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-300"
+        aria-label="Жабу"
+      >
+        <X className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}
 
 const NoteEditor = dynamic(() => import("@/components/notes/note-editor").then((module) => module.NoteEditor), {
   ssr: false
@@ -191,6 +211,8 @@ export function ReaderWorkspace({
     session
   } = useAuth();
 
+  /** Телефонда беттер режимінде ашылатын төменгі панель: мазмұн не құралдар. */
+  const [mobileSheet, setMobileSheet] = useState<null | "toc" | "tools">(null);
   const [highlightFolderFilter, setHighlightFolderFilter] = useState<HighlightFolderFilter>("all");
   const [activeParagraphId, setActiveParagraphId] = useState<string | null>(null);
   const [highlightedParagraphId, setHighlightedParagraphId] = useState<string | null>(null);
@@ -623,7 +645,7 @@ export function ReaderWorkspace({
     });
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTopicId, pageBook]);
+  }, [currentTopicId, pageBook, mobileSheet]);
 
   useEffect(() => {
     if (!resolved || isSummaryModalOpen) {
@@ -1349,6 +1371,7 @@ export function ReaderWorkspace({
       return;
     }
 
+    setMobileSheet(null);
     const page = pageBook?.topicPages[topicId];
     if (page) {
       // Бетке бірден өтеміз, мекенжай мен оң жақ панель артынан жаңарады.
@@ -1688,7 +1711,45 @@ export function ReaderWorkspace({
                     : "xl:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[330px_minmax(0,1fr)]"
                 }`}
               >
-                <aside ref={tocRef} className="custom-scrollbar glass-card h-fit w-full min-w-0 self-start overflow-x-hidden p-5 lg:sticky lg:top-24 lg:max-h-[calc(100vh_-_7rem)] lg:overflow-y-auto">
+                {pageBook && !mobileSheet ? (
+                  <div className="fixed inset-x-0 bottom-4 z-50 flex justify-center gap-2 px-4 lg:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setMobileSheet("toc")}
+                      className="inline-flex items-center gap-2 rounded-full bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-900"
+                    >
+                      <ListTree className="h-4 w-4" />
+                      Мазмұн
+                    </button>
+                    {showStudyPanel ? (
+                      <button
+                        type="button"
+                        onClick={() => setMobileSheet("tools")}
+                        className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-lg dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                      >
+                        <Search className="h-4 w-4" />
+                        Іздеу · маркер
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {pageBook && mobileSheet ? (
+                  <button
+                    type="button"
+                    aria-label="Жабу"
+                    onClick={() => setMobileSheet(null)}
+                    className="fixed inset-0 z-[55] bg-slate-950/40 lg:hidden"
+                  />
+                ) : null}
+
+                <aside
+                  ref={tocRef}
+                  className={`custom-scrollbar glass-card h-fit w-full min-w-0 self-start overflow-x-hidden p-5 lg:sticky lg:top-24 lg:max-h-[calc(100vh_-_7rem)] lg:overflow-y-auto ${
+                    pageBook ? (mobileSheet === "toc" ? MOBILE_SHEET_CLASS : "max-lg:hidden") : ""
+                  }`}
+                >
+                  {pageBook ? <MobileSheetHeader title="Мазмұн" onClose={() => setMobileSheet(null)} /> : null}
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-xs uppercase tracking-[0.12em] text-slate-500 dark:text-zinc-400">Кітап құрылымы</p>
                     <span className="text-xs text-emerald-600 dark:text-emerald-300">
@@ -1748,7 +1809,7 @@ export function ReaderWorkspace({
                   </div>
                 </aside>
 
-                <section data-reading-surface="true" className="reader-warm-surface relative z-10 min-w-0 overflow-hidden pb-6" style={readerSurfaceStyle}>
+                <section data-reading-surface="true" className={`reader-warm-surface relative z-10 min-w-0 overflow-hidden pb-6 ${pageBook ? "max-lg:pb-24" : ""}`} style={readerSurfaceStyle}>
                   <div className="relative z-10 border-b border-slate-200/80 pb-6 dark:border-zinc-800">
                     <div className="mb-5 flex flex-wrap items-center justify-end gap-2">
                       {nextTopic ? (
@@ -1971,8 +2032,11 @@ export function ReaderWorkspace({
                    * толық көрінетін. Енді өз ішінде айналады: панель экранға
                    * бекітіліп тұрады да, артығы ішкі сырғытпамен ашылады.
                    */
-                  className="glass-card w-full min-w-0 self-start p-5 lg:col-span-2 xl:col-span-1 xl:sticky xl:top-24 xl:max-h-[calc(100vh_-_7.5rem)] xl:overflow-y-auto xl:overscroll-contain"
+                  className={`glass-card w-full min-w-0 self-start p-5 lg:col-span-2 xl:col-span-1 xl:sticky xl:top-24 xl:max-h-[calc(100vh_-_7.5rem)] xl:overflow-y-auto xl:overscroll-contain ${
+                    pageBook ? (mobileSheet === "tools" ? MOBILE_SHEET_CLASS : "max-lg:hidden") : ""
+                  }`}
                 >
+                  {pageBook ? <MobileSheetHeader title="Іздеу және маркерлер" onClose={() => setMobileSheet(null)} /> : null}
                   <div className="flex items-center gap-2">
                     <Sparkles className="h-5 w-5 text-sky-600 dark:text-cyan-300" />
                     <h2 className="text-2xl font-semibold">Конспект және навигация</h2>
@@ -1991,7 +2055,9 @@ export function ReaderWorkspace({
                       onPick={(hit) => {
                         setSearchMarks(hit.marks);
                         setPageJump((previous) => ({ page: hit.page, n: (previous?.n ?? 0) + 1 }));
+                        setMobileSheet(null);
                       }}
+                      onClear={() => setSearchMarks([])}
                     />
                   ) : null}
 
