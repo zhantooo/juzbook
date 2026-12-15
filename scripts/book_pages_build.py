@@ -54,7 +54,7 @@ except ImportError:  # ескі нұсқа
 from PIL import Image
 
 # Нұсқа өзгерсе, барлық кітап қайта өңделеді.
-PIPELINE_VERSION = 2
+PIPELINE_VERSION = 3
 WIDTHS = (800, 1200)
 WEBP_QUALITY = 45
 RENDER_WIDTH = 1400
@@ -181,27 +181,54 @@ def find_topic_pages(topics, page_line_texts):
             return difflib.SequenceMatcher(None, line, full).ratio() >= 0.86
         return False
 
-    result = {}
-    cursor = 0
+    # Әр тақырыптың үміткер беттері: тақырыпша болып тұрған бет — 3 ұпай,
+    # атауы мәтін ішінде ғана кездескен бет — 1 ұпай.
+    scores = []
     for topic, keys, full in keyed:
-        found = None
-        for index in range(cursor, total):
-            if index in contents_pages:
+        row = {}
+        for index in range(total):
+            if index in contents_pages or not keys:
                 continue
             if any(is_heading(line, full, key) for key in keys for line in heading_lines[index]):
-                found = index
-                break
-        if found is None:
-            for key in keys:
-                for index in range(cursor, total):
-                    if index not in contents_pages and key in page_texts[index]:
-                        found = index
-                        break
-                if found is not None:
-                    break
-        if found is not None:
-            result[topic["id"]] = found + 1
-            cursor = found
+                row[index] = 3
+            elif any(key in page_texts[index] for key in keys):
+                row[index] = 1
+        scores.append(row)
+
+    # Тақырыптар кітапта ретімен келеді, сондықтан беттер кемімеуі керек.
+    # Ұпайы ең көп өспелі тізбекті динамикалық бағдарламалаумен таңдаймыз:
+    # кітаптың соңындағы мазмұн не сөздік бетіне «табылып» қалған бір тақырып
+    # қалғандарының бәрін бұзбайды.
+    # Күй: соңғы тағайындалған бет + 1 (0 — әлі ешқайсысы жоқ).
+    best = [0] + [-1] * total
+    choices = []
+    for row in scores:
+        prefix = []
+        running, running_at = -1, 0
+        for state in range(total + 1):
+            if best[state] > running:
+                running, running_at = best[state], state
+            prefix.append((running, running_at))
+        new_best = list(best)
+        choice = [None] * (total + 1)  # None — тақырып өткізілді
+        for index, value in row.items():
+            state = index + 1
+            base, base_at = prefix[state]
+            if base < 0:
+                continue
+            candidate = base + value
+            if candidate > new_best[state]:
+                new_best[state] = candidate
+                choice[state] = base_at
+        best = new_best
+        choices.append(choice)
+    state = max(range(total + 1), key=lambda item: (best[item], -item))
+    result = {}
+    for position in range(len(keyed) - 1, -1, -1):
+        previous = choices[position][state]
+        if previous is not None:
+            result[keyed[position][0]["id"]] = state  # state = бет нөмірі (1-ден)
+            state = previous
     # Табылмағандарға алдыңғы табылған тақырыптың бетін береміз.
     last = None
     filled = {}
