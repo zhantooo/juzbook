@@ -21,7 +21,7 @@ on:
     inputs:
       subjects:
         description: "Пәндер (үтірмен)"
-        default: "informatics,kazakh-history,world-history"
+        default: "informatics,kazakh-history"
       books:
         description: "Тек осы кітаптар (id, үтірмен; бос болса — пәннің бәрі)"
         default: ""
@@ -49,6 +49,8 @@ jobs:
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      # Tesseract әр бетті бір ядрода танысын: беттер өзі қатар жүреді.
+      OMP_THREAD_LIMIT: "1"
 
     steps:
       - uses: actions/checkout@v4
@@ -69,11 +71,14 @@ jobs:
           python-version: "3.12"
 
       - name: Тәуелділіктер
-        run: pip install "pymupdf>=1.24" "pillow>=10"
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-kaz
+          pip install "pymupdf>=1.24" "pillow>=10"
 
       - name: Беттерді жасау
         env:
-          INPUT_SUBJECTS: ${{ github.event.inputs.subjects || 'informatics,kazakh-history,world-history' }}
+          INPUT_SUBJECTS: ${{ github.event.inputs.subjects || 'informatics,kazakh-history' }}
           INPUT_BOOKS: ${{ github.event.inputs.books }}
           INPUT_FORCE: ${{ github.event.inputs.force }}
         run: |

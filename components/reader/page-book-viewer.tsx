@@ -17,7 +17,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
  */
 
 /** Оқу бетін түпнұсқа беттермен көрсететін пәндер. */
-export const PAGE_BOOK_SUBJECTS = new Set(["informatics", "kazakh-history", "world-history"]);
+export const PAGE_BOOK_SUBJECTS = new Set(["informatics", "kazakh-history"]);
 
 /** Скрипттегі `PIPELINE_VERSION`-мен бірге өзгереді. */
 const SUPPORTED_VERSION = 1;

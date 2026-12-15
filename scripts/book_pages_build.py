@@ -20,7 +20,7 @@
 тек жаңа не өзгерген кітаптар өңделеді.
 
 Қолданылуы:
-  python scripts/book_pages_build.py --subjects informatics,kazakh-history,world-history \
+  python scripts/book_pages_build.py --subjects informatics,kazakh-history \
       --out generated/book-pages [--books <id,id>] [--upload] [--force]
 
 Орта айнымалылары (--upload үшін):
@@ -32,6 +32,8 @@
 """
 
 import argparse
+import concurrent.futures
+import difflib
 import io
 import json
 import os
@@ -39,6 +41,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -51,11 +54,18 @@ except ImportError:  # ескі нұсқа
 from PIL import Image
 
 # Нұсқа өзгерсе, барлық кітап қайта өңделеді.
-PIPELINE_VERSION = 1
+PIPELINE_VERSION = 2
 WIDTHS = (800, 1200)
 WEBP_QUALITY = 45
 RENDER_WIDTH = 1400
 TEXT_CHUNK = 16
+# Сканерленген кітаптарда PDF ішінде мәтін жоқ не бұзық, сондықтан әр бет
+# Tesseract-пен де танылады. Тақырып беттерін іздеу мен мәтін қабаты үшін
+# екі көздің қайсысы жақсы шықса, сол алынады.
+OCR_LANGS = "kaz"  # қазақ моделі орыс әріптерін де таниды; көп тіл баяулатады
+OCR_WORKERS = max(1, (os.cpu_count() or 2))
+# PDF мәтінімен тақырыптардың осынша үлесі табылса, OCR керек емес (уақыт үнемі).
+PDF_TEXT_GOOD_ENOUGH = 0.8
 USER_AGENT = "juzbook-book-pages/1"
 
 FOLD = str.maketrans("әөүұқғіңһё", "аоуукгинхе")
@@ -122,6 +132,9 @@ def title_keys(title):
     return keys
 
 
+LEADING_NUMBER = re.compile(r"^(?:\d{1,3}\s+)+")  # norm() нүкте мен §-ты бос орынға айналдырады
+
+
 def find_topic_pages(topics, page_line_texts):
     """Әр тақырыптың бетін табады. Тақырыптар ретімен жүреді, бет кері кетпейді.
 
@@ -155,10 +168,18 @@ def find_topic_pages(topics, page_line_texts):
     contents_pages = {index for index, hits in enumerate(hits_per_page) if hits >= 4}
 
     def is_heading(line, full, key):
-        # Жол тақырып атауынан басталады және одан көп ұзын емес.
-        if not line.startswith(key):
+        # Жолдың басындағы параграф нөмірін («§ 34.», «2.1») алып тастаймыз.
+        line = LEADING_NUMBER.sub("", line)
+        if len(line) > len(full) + 24:
             return False
-        return len(line) <= len(full) + 24
+        if line.startswith(key):
+            return True
+        # Танылған мәтінде бір-екі әріп қате болуы мүмкін.
+        # Тек жол тақырыптың өзі ғана болса (ұзындығы шамалас) — әйтпесе
+        # «Электрондық кесте арқылы...» сияқты басқа жол «Электрондық кестелер»-ге ұқсап кетеді.
+        if len(full) >= 8 and abs(len(line) - len(full)) <= max(3, len(full) // 6):
+            return difflib.SequenceMatcher(None, line, full).ratio() >= 0.86
+        return False
 
     result = {}
     cursor = 0
@@ -221,6 +242,54 @@ def page_lines(page):
     return lines
 
 
+def ocr_page(image_path):
+    """Бетті Tesseract-пен таниды: [x%, y%, w%, h%, мәтін] жолдары."""
+    try:
+        result = subprocess.run(
+            ["tesseract", image_path, "stdout", "-l", OCR_LANGS, "--psm", "3", "tsv"],
+            check=True, capture_output=True, timeout=300,
+            env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+        )
+    except Exception:
+        return []
+    rows = result.stdout.decode("utf-8", "replace").splitlines()
+    if not rows:
+        return []
+    with Image.open(image_path) as image:
+        width, height = image.size
+    lines = {}
+    for row in rows[1:]:
+        cols = row.split("\t")
+        if len(cols) < 12 or cols[0] != "5":
+            continue
+        text = cols[11].strip()
+        try:
+            conf = float(cols[10])
+        except ValueError:
+            conf = -1
+        if not text or conf < 30:
+            continue
+        key = (cols[2], cols[3], cols[4])  # блок, абзац, жол
+        left, top, w, h = (int(cols[i]) for i in (6, 7, 8, 9))
+        entry = lines.setdefault(key, [left, top, left + w, top + h, []])
+        entry[0] = min(entry[0], left)
+        entry[1] = min(entry[1], top)
+        entry[2] = max(entry[2], left + w)
+        entry[3] = max(entry[3], top + h)
+        entry[4].append(text)
+    out = []
+    for x0, y0, x1, y1, words in lines.values():
+        out.append([
+            round(x0 / width * 100, 2),
+            round(y0 / height * 100, 2),
+            round((x1 - x0) / width * 100, 2),
+            round((y1 - y0) / height * 100, 2),
+            " ".join(words),
+        ])
+    out.sort(key=lambda line: (line[1], line[0]))
+    return out
+
+
 # ── Бір кітап ───────────────────────────────────────────────────────
 
 
@@ -231,9 +300,9 @@ def build_book(book, subject, pdf_bytes, out_dir):
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     page_count = doc.page_count
     sizes = []
-    all_lines = []
-    page_texts = []
+    pdf_lines = []
     aspect = None
+    ocr_dir = tempfile.mkdtemp(prefix="ocr-")
 
     for index in range(page_count):
         page = doc[index]
@@ -251,16 +320,31 @@ def build_book(book, subject, pdf_bytes, out_dir):
             resized.save(target, "WEBP", quality=WEBP_QUALITY, method=5)
             row.append(round(os.path.getsize(target) / 1024, 1))
         sizes.append(row)
-        lines = page_lines(page)
-        all_lines.append(lines)
-        page_texts.append([norm(line[4]) for line in lines])
+        pdf_lines.append(page_lines(page))
+        image.convert("L").save(os.path.join(ocr_dir, f"{index + 1:03d}.png"))
+
+    topics = [topic for _, _, topic in walk_topics(book)]
+    pdf_result = find_topic_pages(topics, [[norm(l[4]) for l in lines] for lines in pdf_lines])
+    if topics and pdf_result[1] >= PDF_TEXT_GOOD_ENOUGH * len(topics):
+        ocr_lines, ocr_result = None, (None, -1, None)
+    else:
+        # PDF мәтіні жоқ не бұзық (сканер): беттерді Tesseract-пен танимыз.
+        paths = [os.path.join(ocr_dir, f"{index + 1:03d}.png") for index in range(page_count)]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=OCR_WORKERS) as pool:
+            ocr_lines = list(pool.map(ocr_page, paths))
+        ocr_result = find_topic_pages(topics, [[norm(l[4]) for l in lines] for lines in ocr_lines])
+    shutil.rmtree(ocr_dir, ignore_errors=True)
+    # Тақырыптары көбірек табылған көзді аламыз (тең болса — PDF мәтіні, ол дәлірек).
+    if ocr_result[1] > pdf_result[1]:
+        text_source, all_lines, (topic_pages, matched, contents_pages) = "ocr", ocr_lines, ocr_result
+    else:
+        text_source, all_lines, (topic_pages, matched, contents_pages) = "pdf", pdf_lines, pdf_result
+    page_texts = [[norm(l[4]) for l in lines] for lines in all_lines]
 
     for chunk in range(0, page_count, TEXT_CHUNK):
         with io.open(os.path.join(out_dir, "text", f"{chunk // TEXT_CHUNK:02d}.json"), "w", encoding="utf-8") as handle:
             json.dump(all_lines[chunk:chunk + TEXT_CHUNK], handle, ensure_ascii=False, separators=(",", ":"))
 
-    topics = [topic for _, _, topic in walk_topics(book)]
-    topic_pages, matched, contents_pages = find_topic_pages(topics, page_texts)
     text_pages = sum(1 for lines in page_texts if len(" ".join(lines)) > 40)
 
     manifest = {
@@ -279,6 +363,9 @@ def build_book(book, subject, pdf_bytes, out_dir):
             "topicsMatched": matched,
             "contentsPages": contents_pages,
             "pagesWithText": text_pages,
+            "textSource": text_source,
+            "topicsMatchedPdf": pdf_result[1],
+            "topicsMatchedOcr": ocr_result[1],
         },
         "builtAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
@@ -355,7 +442,7 @@ def already_built(book_id):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--site", default=os.environ.get("JUZBOOK_SITE_URL", "https://juzbook.vercel.app"))
-    parser.add_argument("--subjects", default="informatics,kazakh-history,world-history")
+    parser.add_argument("--subjects", default="informatics,kazakh-history")
     parser.add_argument("--books", default="", help="тек осы кітаптар (id, үтірмен)")
     parser.add_argument("--out", default="generated/book-pages")
     parser.add_argument("--pdf-dir", default="", help="PDF-тер дайын жатқан қалта (<id>.pdf), сайттан жүктемеу үшін")
@@ -407,7 +494,7 @@ def main():
             manifest = build_book(book, subject, pdf_bytes, out_dir)
             stats = manifest["stats"]
             avg = sum(row[0] for row in manifest["sizes"]) / max(1, manifest["pages"])
-            log(f"{prefix}: {manifest['pages']} бет, тақырып {stats['topicsMatched']}/{stats['topics']} табылды, "
+            log(f"{prefix}: {manifest['pages']} бет, тақырып {stats['topicsMatched']}/{stats['topics']} табылды ({stats['textSource']}: pdf {stats['topicsMatchedPdf']}, ocr {stats['topicsMatchedOcr']}), "
                 f"мәтінді бет {stats['pagesWithText']}, бет ~{avg:.0f} КБ, {time.time() - started:.0f} с")
             if args.upload:
                 try:
