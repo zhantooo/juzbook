@@ -68,7 +68,8 @@ export async function GET(request: Request) {
     const { chapterIds, count, difficulty } = parsed.data;
 
     const questions = await prisma.topicQuestion.findMany({
-      where: { chapterId: { in: chapterIds }, ...(difficulty ? { difficulty } : {}) },
+      // Көп жауапты сұрақтар бұл тестте көрсетілмейді: мұнда тек бір жауапты пішім бар
+      where: { chapterId: { in: chapterIds }, kind: "single", ...(difficulty ? { difficulty } : {}) },
       select: {
         id: true,
         chapterId: true,

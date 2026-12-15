@@ -273,8 +273,17 @@ model TopicQuestion {
   answerIndex Int
   explanation String   @default("")
   difficulty  String   @default("medium")
-  /// ai — ИИ құрған, admin — әкімші қосқан, student — оқушы құрған
+  /// ai — ИИ құрған, admin — әкімші қосқан, student — оқушы құрған,
+  /// spec — ҰБТ спецификациясы бойынша бекіту тестіне құрастырылған
   source      String   @default("ai")
+  /// single — бір дұрыс жауап (4 нұсқа), multi — бірнеше дұрыс жауап (6 нұсқа)
+  kind          String   @default("single")
+  /// multi түріндегі барлық дұрыс нұсқалардың индекстері
+  answerIndexes Int[]    @default([])
+  /// Оқулықтағы дәлел сөйлем (сөзбе-сөз), кітаптан табу үшін
+  evidence      String   @default("")
+  /// Спецификацияның оқу мақсаты, мысалы 9.1.1.1
+  specCode      String   @default("")
   createdById String?
   createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
   attempts    QuestionAttempt[]
@@ -283,6 +292,7 @@ model TopicQuestion {
 
   @@index([chapterId])
   @@index([chapterId, difficulty])
+  @@index([chapterId, source])
 }
 
 /// Оқушының қай сұраққа жауап бергенін есте сақтайды —

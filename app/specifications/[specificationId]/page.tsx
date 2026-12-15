@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { BookOpen, Layers3 } from "lucide-react";
 import { SpecificationDetailClient } from "@/components/specifications/specification-detail-client";
 import { SiteHeader } from "@/components/site/site-header";
+import { SpecQuiz } from "@/components/specifications/spec-quiz";
 import { prisma } from "@/lib/prisma";
 import {
   findSpecPreset,
@@ -127,6 +128,8 @@ export default async function SpecificationPage({
           subjectId={specification.subject.id}
           items={specification.topics}
         />
+
+        {preset ? <SpecQuiz specificationId={specification.id} /> : null}
       </main>
     </div>
   );

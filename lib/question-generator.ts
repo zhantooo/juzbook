@@ -200,8 +200,42 @@ async function generateContentWithRetry({
   throw lastError instanceof Error ? lastError : new Error("Gemini уақытша жауап бермеді.");
 }
 
+/**
+ * Еркін промпт пен JSON сұлбасы бар сұраныс (спецификация сұрақтары үшін).
+ * Модель атауы мен уақытша қателерді қайталау — осы файлдағыдай.
+ */
+async function generateContentWithRetryRaw(
+  ai: GoogleGenAI,
+  input: { prompt: string; systemInstruction: string; temperature: number; responseSchema: object }
+) {
+  let lastError: unknown = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await ai.models.generateContent({
+        model: QUESTION_MODEL,
+        contents: [{ role: "user", parts: [{ text: input.prompt }] }],
+        config: {
+          temperature: input.temperature,
+          responseMimeType: "application/json",
+          responseSchema: input.responseSchema,
+          systemInstruction: input.systemInstruction
+        }
+      });
+    } catch (error) {
+      lastError = error;
+      if (attempt === maxAttempts || !isTemporaryGeminiError(error)) {
+        throw error;
+      }
+      await wait(retryDelayMs);
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error("Gemini уақытша жауап бермеді.");
+}
+
 export type { DifficultyLevel, TestLanguage, GeneratedQuestion };
-export { normalizeQuestions, generateContentWithRetry, isTemporaryGeminiError };
+export { normalizeQuestions, generateContentWithRetry, generateContentWithRetryRaw, isTemporaryGeminiError };
 
 /** Мәтін бойынша сұрақтарды құрастырып, тазаланған тізім қайтарады */
 export async function generateQuestions(input: {
