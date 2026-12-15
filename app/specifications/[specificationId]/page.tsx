@@ -1,8 +1,10 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Layers3 } from "lucide-react";
+import { BookOpen, Layers3 } from "lucide-react";
 import { SpecificationDetailClient } from "@/components/specifications/specification-detail-client";
 import { SiteHeader } from "@/components/site/site-header";
 import { prisma } from "@/lib/prisma";
+import { findSpecPreset, formatPresetRef, presetRefHref } from "@/lib/specifications/informatics-ubt";
 
 export const runtime = "nodejs";
 
@@ -41,6 +43,9 @@ export default async function SpecificationPage({
     notFound();
   }
 
+  // Дайын ҰБТ спецификациясымен сәйкес келсе, оқу мақсаттарын кітап беттерімен көрсетеміз
+  const preset = findSpecPreset(specification.subject.id, specification.title);
+
   return (
     <div className="page-shell">
       <SiteHeader />
@@ -57,6 +62,57 @@ export default async function SpecificationPage({
             {specification.description || `${specification.subject.name} пәні бойынша таңдалған дайындық бағыты.`}
           </p>
         </section>
+
+        {preset ? (
+          <section className="glass-card mt-6 p-6 sm:p-8">
+            <h2 className="text-xl font-semibold">Оқу мақсаттары</h2>
+            {preset.part ? (
+              <p className="mt-1 text-sm text-slate-500 dark:text-zinc-400">{preset.part}</p>
+            ) : null}
+            <ol className="mt-5 space-y-4">
+              {preset.objectives.map((objective) => (
+                <li
+                  key={objective.code}
+                  className="rounded-2xl border border-slate-200 p-4 dark:border-zinc-800"
+                >
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-semibold text-sky-700 dark:bg-cyan-500/10 dark:text-cyan-300">
+                      {objective.code}
+                    </span>
+                    <span className="text-sm leading-6 text-slate-800 dark:text-zinc-200">{objective.text}</span>
+                  </div>
+                  {objective.refs.length ? (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {objective.refs.map((ref) => {
+                        const label = formatPresetRef(ref);
+                        const href = presetRefHref(ref, specification.subject.id);
+                        const key = `${ref.publisher}-${ref.grade}-${ref.from}-${ref.to}`;
+                        return href ? (
+                          <Link
+                            key={key}
+                            href={href}
+                            className="inline-flex items-center gap-1 rounded-full bg-sky-700 px-3 py-1 text-xs font-medium text-white transition hover:bg-sky-500 dark:bg-cyan-600 dark:hover:bg-cyan-500"
+                          >
+                            <BookOpen className="h-3.5 w-3.5" />
+                            {label}
+                          </Link>
+                        ) : (
+                          <span
+                            key={key}
+                            title="Бұл кітап платформада әлі жоқ"
+                            className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-500 dark:bg-zinc-800 dark:text-zinc-400"
+                          >
+                            {label}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : null}
 
         <SpecificationDetailClient
           specificationId={specification.id}
