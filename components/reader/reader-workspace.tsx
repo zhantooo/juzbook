@@ -21,6 +21,7 @@ import {
   type PageMark
 } from "@/components/reader/page-book-viewer";
 import { PageBookSearch } from "@/components/reader/page-book-search";
+import { HighlightFolderBar, type HighlightFolderFilter } from "@/components/reader/highlight-folders";
 import { SiteHeader } from "@/components/site/site-header";
 import { useAuth } from "@/components/state/auth-context";
 import { useCatalog } from "@/components/state/catalog-context";
@@ -174,6 +175,11 @@ export function ReaderWorkspace({
     addHighlight,
     removeHighlight,
     highlights,
+    highlightFolders,
+    addHighlightFolder,
+    renameHighlightFolder,
+    removeHighlightFolder,
+    moveHighlightToFolder,
     saveFlashcard,
     saveTestResult,
     saveSummary,
@@ -185,6 +191,7 @@ export function ReaderWorkspace({
     session
   } = useAuth();
 
+  const [highlightFolderFilter, setHighlightFolderFilter] = useState<HighlightFolderFilter>("all");
   const [activeParagraphId, setActiveParagraphId] = useState<string | null>(null);
   const [highlightedParagraphId, setHighlightedParagraphId] = useState<string | null>(null);
   const [spokenParagraphId, setSpokenParagraphId] = useState<string | null>(null);
@@ -493,6 +500,18 @@ export function ReaderWorkspace({
   }, [pageHighlights, searchMarks]);
 
   const visibleHighlights = pageBook ? pageHighlights : chapterHighlights;
+  const knownFolderIds = new Set(highlightFolders.map((folder) => folder.id));
+  const folderOf = (item: HighlightRecord) => (item.folderId && knownFolderIds.has(item.folderId) ? item.folderId : null);
+  const highlightFolderCounts: Record<string, number> = { all: visibleHighlights.length, none: 0 };
+  for (const item of visibleHighlights) {
+    const folderId = folderOf(item);
+    const key = folderId ?? "none";
+    highlightFolderCounts[key] = (highlightFolderCounts[key] ?? 0) + 1;
+  }
+  const listedHighlights =
+    highlightFolderFilter === "all"
+      ? visibleHighlights
+      : visibleHighlights.filter((item) => (folderOf(item) ?? "none") === highlightFolderFilter);
 
   /** Бет қай тақырыпқа жатады (тақырыптың басталу беті бойынша). */
   function topicForPage(page: number) {
@@ -1399,7 +1418,11 @@ export function ReaderWorkspace({
         : resolved.chapter.id,
       paragraphId: selectionBox.paragraphId,
       selectedText: selectionBox.text,
-      color: normalizedColor
+      color: normalizedColor,
+      // Түсі өзгерсе — қалтасы сақталады; жаңа маркер ашық тұрған қалтаға түседі.
+      folderId:
+        existingHighlight?.folderId ??
+        (highlightFolders.some((folder) => folder.id === highlightFolderFilter) ? highlightFolderFilter : null)
     });
 
     closeSelectionBox();
@@ -2162,8 +2185,26 @@ export function ReaderWorkspace({
                       <p className="text-sm font-semibold">Маркерлер тізімі</p>
                     </div>
 
+                    <HighlightFolderBar
+                      folders={highlightFolders}
+                      counts={highlightFolderCounts}
+                      active={highlightFolderFilter}
+                      onSelect={setHighlightFolderFilter}
+                      onCreate={addHighlightFolder}
+                      onRename={renameHighlightFolder}
+                      onRemove={removeHighlightFolder}
+                      accentColor={activeBookTheme.accent}
+                    />
+
                     <div className="mt-3 space-y-2">
-                      {visibleHighlights.slice(0, pageBook ? 30 : 8).map((item) => (
+                      {listedHighlights.length === 0 ? (
+                        <p className="rounded-xl border border-dashed border-slate-200 px-3 py-3 text-xs text-slate-500 dark:border-zinc-800 dark:text-zinc-400">
+                          {highlightFolderFilter === "all"
+                            ? "Мәтінді белгілеп, түсін таңдасаңыз, маркер осында шығады."
+                            : "Бұл қалтада осы кітаптан маркер жоқ."}
+                        </p>
+                      ) : null}
+                      {listedHighlights.slice(0, pageBook ? 60 : 20).map((item) => (
                         <div key={item.id} className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm dark:border-zinc-800 dark:bg-zinc-900">
                           <div className="flex items-start gap-3">
                             <button
@@ -2194,6 +2235,21 @@ export function ReaderWorkspace({
                               <Trash2 className="h-4 w-4" />
                             </button>
                           </div>
+                          {highlightFolders.length ? (
+                            <select
+                              value={folderOf(item) ?? ""}
+                              onChange={(event) => moveHighlightToFolder(item.id, event.target.value || null)}
+                              className="mt-2 h-8 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs text-slate-600 outline-none dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300"
+                              aria-label="Қалтаға салу"
+                            >
+                              <option value="">Қалтасыз</option>
+                              {highlightFolders.map((folder) => (
+                                <option key={folder.id} value={folder.id}>
+                                  {folder.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : null}
                         </div>
                       ))}
                     </div>
