@@ -24,7 +24,10 @@ import { foldKazakh } from "@/lib/search-folding";
 export const PAGE_BOOK_EXCLUDED_SUBJECTS = new Set(["world-history"]);
 
 /** Скрипттегі `PIPELINE_VERSION`-мен бірге өзгереді. */
-const SUPPORTED_VERSION = 1;
+// Манифесттегі `version` — құрастыру скриптінің нұсқасы (PIPELINE_VERSION).
+// Ол кітаптарды қайта жасау үшін өседі, ал файл пішімі 1-нұсқадан бері өзгерген жоқ,
+// сондықтан 1-ден бастап барлық нұсқаны қабылдаймыз.
+const MIN_SUPPORTED_VERSION = 1;
 
 export type PageBookManifest = {
   version: number;
@@ -151,7 +154,7 @@ export function loadPageBookManifest(bookId: string) {
           return null;
         }
         const data = (await response.json()) as PageBookManifest;
-        if (data?.version !== SUPPORTED_VERSION || !data.pages || data.bookId !== bookId) {
+        if (!(Number(data?.version) >= MIN_SUPPORTED_VERSION) || !data.pages || data.bookId !== bookId) {
           return null;
         }
         return data;
@@ -408,7 +411,8 @@ export function PageBookViewer({
   initialPage,
   jump,
   marks = [],
-  onNextTopic
+  onNextTopic,
+  onPageChange
 }: {
   bookId: string;
   manifest: PageBookManifest;
@@ -420,6 +424,8 @@ export function PageBookViewer({
   marks?: PageMark[];
   /** Келесі тақырыпқа өту (соңғы тақырыпта берілмейді). */
   onNextTopic?: () => void;
+  /** Экрандағы бет ауысқанда шақырылады. */
+  onPageChange?: (page: number) => void;
 }) {
   const marksByPage = new Map<number, PageMark[]>();
   for (const mark of marks) {
@@ -432,6 +438,11 @@ export function PageBookViewer({
   const currentPageRef = useRef(initialPage);
   currentPageRef.current = currentPage;
   const [pageInput, setPageInput] = useState(String(initialPage));
+  const onPageChangeRef = useRef(onPageChange);
+  onPageChangeRef.current = onPageChange;
+  useEffect(() => {
+    onPageChangeRef.current?.(currentPage);
+  }, [currentPage]);
   const visible = useRef(new Map<number, number>());
   const observerRef = useRef<IntersectionObserver | null>(null);
 
