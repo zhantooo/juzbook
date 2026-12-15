@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckSquare2, Layers3, Plus, Save, Search, Square, Trash2 } from "lucide-react";
+import { CheckSquare2, Download, Layers3, Plus, Save, Search, Square, Trash2 } from "lucide-react";
+import { SPEC_PRESETS, presetDescription } from "@/lib/specifications/informatics-ubt";
 import type { SpecificationRecord, SubjectRecord } from "@/lib/types";
 
 type Props = {
@@ -38,6 +39,8 @@ export function SpecificationPanel({
   const [topicSearch, setTopicSearch] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [importStatus, setImportStatus] = useState("");
+  const activePreset = SPEC_PRESETS[activeSubjectId] ?? null;
 
   const subjectSpecifications = useMemo(
     () => specifications.filter((specification) => specification.subjectId === activeSubjectId),
@@ -178,6 +181,44 @@ export function SpecificationPanel({
     }
   }
 
+  // Дайын спецификацияны жүктеу: атауы бірдей бар спецификация жаңартылады, жоғы жаңадан жасалады.
+  // Қайта басуға болады — көшірме пайда болмайды.
+  async function handleImportPreset() {
+    if (!activePreset || !activeSubjectId) {
+      return;
+    }
+
+    const knownTopicIds = new Set(availableTopics.map((topic) => topic.id));
+    let saved = 0;
+    try {
+      setSubmitError("");
+      setIsSubmitting(true);
+      for (const item of activePreset.items) {
+        const topicIds = item.topicIds.filter((topicId) => knownTopicIds.has(topicId));
+        if (!topicIds.length) {
+          continue;
+        }
+        const existing = subjectSpecifications.find((specification) => specification.title === item.title);
+        setImportStatus(`Жүктелуде: ${saved + 1} / ${activePreset.items.length}`);
+        await onSaveSpecification({
+          specificationId: existing?.id,
+          subjectId: activeSubjectId,
+          title: item.title,
+          description: presetDescription(item),
+          topicIds
+        });
+        saved += 1;
+      }
+      await onRefreshSpecifications(activeSubjectId);
+      setImportStatus(`Дайын: ${saved} спецификация сақталды.`);
+    } catch (error) {
+      setImportStatus("");
+      setSubmitError(error instanceof Error ? error.message : "Дайын спецификацияны жүктеу мүмкін болмады.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   async function handleDelete() {
     if (!selectedSpecificationId) {
       return;
@@ -208,14 +249,30 @@ export function SpecificationPanel({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={resetEditor}
-          className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
-        >
-          <Plus className="h-4 w-4" />
-          Жаңа спецификация
-        </button>
+        <div className="flex flex-col items-start gap-2 lg:items-end">
+          <div className="flex flex-wrap gap-2">
+            {activePreset ? (
+              <button
+                type="button"
+                onClick={() => void handleImportPreset()}
+                disabled={isSubmitting}
+                className="inline-flex items-center gap-2 rounded-full bg-sky-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-500 disabled:opacity-60 dark:bg-cyan-600 dark:hover:bg-cyan-500"
+              >
+                <Download className="h-4 w-4" />
+                {activePreset.label}: жүктеу
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={resetEditor}
+              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+            >
+              <Plus className="h-4 w-4" />
+              Жаңа спецификация
+            </button>
+          </div>
+          {importStatus ? <p className="text-xs text-slate-500 dark:text-zinc-400">{importStatus}</p> : null}
+        </div>
       </div>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[280px_minmax(0,1fr)]">

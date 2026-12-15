@@ -1872,7 +1872,13 @@ export function ReaderWorkspace({
                         key={pageBook.bookId}
                         bookId={pageBook.bookId}
                         manifest={pageBook}
-                        initialPage={pageBook.topicPages[resolved.chapter.id] ?? 1}
+                        initialPage={(() => {
+                          // Спецификациядан келген сілтеме: ?page=N нақты бетті ашады
+                          const requested = Number(searchParams.get("page"));
+                          return Number.isInteger(requested) && requested >= 1 && requested <= pageBook.pages
+                            ? requested
+                            : (pageBook.topicPages[resolved.chapter.id] ?? 1);
+                        })()}
                         jump={pageJump}
                         marks={pageMarks}
                         onNextTopic={nextTopic ? () => openTopic(nextTopic.id) : undefined}
