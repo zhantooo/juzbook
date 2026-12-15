@@ -2213,3 +2213,34 @@ export function presetRefHref(ref: SpecPresetRef, subjectId: string) {
   }
   return `/books/${book.bookId}/chapters/${book.topicId}?subject=${subjectId}&page=${ref.from}`;
 }
+
+/**
+ * Кіріктірілген спецификация: базада әкімші әлі ештеңе жүктемесе де оқушы көреді.
+ * Идентификаторы: preset-<пән>-<реттік нөмір, 1-ден>.
+ */
+const PRESET_ID_PREFIX = "preset-";
+
+export function presetSpecId(subjectId: string, index: number) {
+  return `${PRESET_ID_PREFIX}${subjectId}-${index + 1}`;
+}
+
+export function parsePresetSpecId(id: string) {
+  if (!id.startsWith(PRESET_ID_PREFIX)) {
+    return null;
+  }
+  const rest = id.slice(PRESET_ID_PREFIX.length);
+  const dash = rest.lastIndexOf("-");
+  const subjectId = rest.slice(0, dash);
+  const index = Number(rest.slice(dash + 1)) - 1;
+  const item = SPEC_PRESETS[subjectId]?.items[index];
+  return item ? { subjectId, index, item } : null;
+}
+
+export function builtinSpecCards(subjectId: string) {
+  return (SPEC_PRESETS[subjectId]?.items ?? []).map((item, index) => ({
+    id: presetSpecId(subjectId, index),
+    title: item.title,
+    description: presetDescription(item),
+    topicCount: item.topicIds.length
+  }));
+}

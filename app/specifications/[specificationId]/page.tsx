@@ -4,7 +4,13 @@ import { BookOpen, Layers3 } from "lucide-react";
 import { SpecificationDetailClient } from "@/components/specifications/specification-detail-client";
 import { SiteHeader } from "@/components/site/site-header";
 import { prisma } from "@/lib/prisma";
-import { findSpecPreset, formatPresetRef, presetRefHref } from "@/lib/specifications/informatics-ubt";
+import {
+  findSpecPreset,
+  formatPresetRef,
+  parsePresetSpecId,
+  presetDescription,
+  presetRefHref
+} from "@/lib/specifications/informatics-ubt";
 
 export const runtime = "nodejs";
 
@@ -14,7 +20,9 @@ export default async function SpecificationPage({
   params: Promise<{ specificationId: string }>;
 }) {
   const { specificationId } = await params;
-  const specification = await prisma.specification.findUnique({
+  const specification = parsePresetSpecId(specificationId)
+    ? await loadBuiltinSpecification(specificationId)
+    : await prisma.specification.findUnique({
     where: { id: specificationId },
     select: {
       id: true,
@@ -122,4 +130,36 @@ export default async function SpecificationPage({
       </main>
     </div>
   );
+}
+
+// Кіріктірілген (ҰБТ) спецификация: тақырыптарды базадан алып, бірдей пішінге келтіреміз
+async function loadBuiltinSpecification(specificationId: string) {
+  const preset = parsePresetSpecId(specificationId);
+  if (!preset) {
+    return null;
+  }
+
+  const [subject, chapters] = await Promise.all([
+    prisma.subject.findUnique({ where: { id: preset.subjectId }, select: { id: true, name: true } }),
+    prisma.chapter.findMany({
+      where: { id: { in: preset.item.topicIds }, isHidden: false, book: { isHidden: false } },
+      select: { id: true, title: true, excerpt: true, bookId: true, book: { select: { title: true } } }
+    })
+  ]);
+
+  if (!subject) {
+    return null;
+  }
+
+  const byId = new Map(chapters.map((chapter) => [chapter.id, chapter]));
+  return {
+    id: specificationId,
+    title: preset.item.title,
+    description: presetDescription(preset.item),
+    subject,
+    topics: preset.item.topicIds
+      .map((topicId) => byId.get(topicId))
+      .filter((topic): topic is NonNullable<typeof topic> => Boolean(topic))
+      .map((topic) => ({ id: `${specificationId}-${topic.id}`, topic }))
+  };
 }

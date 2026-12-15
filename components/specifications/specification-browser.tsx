@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, ChevronDown, Layers3 } from "lucide-react";
 import type { SpecificationRecord, SubjectRecord } from "@/lib/types";
 import { SelectMenu } from "@/components/ui/select-menu";
+import { builtinSpecCards } from "@/lib/specifications/informatics-ubt";
 
 export function SpecificationBrowser({
   subjects,
@@ -23,6 +24,19 @@ export function SpecificationBrowser({
   const [items, setItems] = useState<SpecificationRecord[]>([]);
   const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Базада спецификация болмаса, кіріктірілген (ҰБТ) спецификацияны көрсетеміз
+  const cards = useMemo(() => {
+    if (items.length) {
+      return items.map((item) => ({
+        id: item.id,
+        title: item.title,
+        description: item.description,
+        topicCount: item.topics.length
+      }));
+    }
+    return subjectId ? builtinSpecCards(subjectId) : [];
+  }, [items, subjectId]);
 
   const activeSubject = useMemo(
     () => subjects.find((subject) => subject.id === subjectId) ?? null,
@@ -115,7 +129,7 @@ export function SpecificationBrowser({
             </div>
           ) : (
             <div key={subjectId} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {items.map((item, index) => (
+              {(isLoading && !items.length ? [] : cards).map((item, index) => (
                 <Link
                   key={item.id}
                   href={`/specifications/${item.id}`}
@@ -130,7 +144,7 @@ export function SpecificationBrowser({
                   <p className="mt-3 text-sm leading-7 text-slate-600 dark:text-zinc-400">
                     {item.description || "Бұл бағытта белгіленген тақырыптарды ретімен оқи аласыз."}
                   </p>
-                  <p className="mt-4 text-xs text-slate-500 dark:text-zinc-400">{item.topics.length} тақырып</p>
+                  <p className="mt-4 text-xs text-slate-500 dark:text-zinc-400">{item.topicCount} тақырып</p>
                   <div className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-sky-700 dark:text-cyan-300">
                     Ашу
                     <ArrowRight className="h-4 w-4" />
@@ -148,7 +162,7 @@ export function SpecificationBrowser({
                   ))
                 : null}
 
-              {!items.length && !isLoading ? (
+              {!cards.length && !isLoading ? (
                 <div className="rounded-3xl border border-dashed border-slate-300 bg-slate-50 p-5 text-sm text-slate-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
                   {activeSubject ? `${activeSubject.name} пәніне спецификация әлі қосылмаған.` : "Спецификация табылмады."}
                 </div>

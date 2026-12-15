@@ -55,7 +55,10 @@ export default function HomePage() {
   });
 
   const treeStage = getTreeStage(treeStats);
-  const activeSearchSubject = subjects.find((subject) => subject.id === (searchSubjectId || subjects[0]?.id));
+  // Бос мән — барлық пәндерден іздеу
+  const activeSearchSubject = searchSubjectId ? subjects.find((subject) => subject.id === searchSubjectId) ?? null : null;
+  const searchScope = activeSearchSubject ? [activeSearchSubject] : subjects;
+  const searchScopeKey = searchScope.map((subject) => subject.id).join(",");
   const catalogHref = session ? "/catalog" : "/login?redirect=/catalog";
   const notesHref = session ? "/notes" : "/login?redirect=/notes";
   const gardenHref = session ? "/garden" : "/login?redirect=/garden";
@@ -63,20 +66,42 @@ export default function HomePage() {
   // Іздеу серверде жүреді: тақырып мәтіндерін клиентке толық жүктеудің қажеті жоқ.
   useEffect(() => {
     const term = catalogSearch.trim();
-    const subjectId = activeSearchSubject?.id;
+    const subjectIds = searchScopeKey ? searchScopeKey.split(",") : [];
 
-    if (!subjectId || term.length < 2) {
+    if (!subjectIds.length || term.length < 2) {
       setSearchResults([]);
       return;
     }
 
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      fetch(`/api/catalog/search?subjectId=${encodeURIComponent(subjectId)}&q=${encodeURIComponent(term)}`, {
-        signal: controller.signal
-      })
-        .then((response) => (response.ok ? response.json() : { results: [] }))
-        .then((payload: { results?: SearchResult[] }) => setSearchResults(payload.results ?? []))
+      // Әр пән бойынша қатар сұраймыз; бір пән құласа, қалғандары көрсетіледі
+      Promise.all(
+        subjectIds.map((subjectId) =>
+          fetch(`/api/catalog/search?subjectId=${encodeURIComponent(subjectId)}&q=${encodeURIComponent(term)}`, {
+            signal: controller.signal
+          })
+            .then((response) => (response.ok ? response.json() : { results: [] }))
+            .then((payload: { results?: SearchResult[] }) => payload.results ?? [])
+            .catch(() => [] as SearchResult[])
+        )
+      )
+        .then((lists) => {
+          if (controller.signal.aborted) {
+            return;
+          }
+          // Пәндерді кезектестіріп біріктіреміз: әр пәннің ең үздік нәтижелері жоғарыда
+          const merged: SearchResult[] = [];
+          const longest = Math.max(0, ...lists.map((list) => list.length));
+          for (let rank = 0; rank < longest; rank += 1) {
+            for (const list of lists) {
+              if (list[rank]) {
+                merged.push(list[rank]);
+              }
+            }
+          }
+          setSearchResults(merged);
+        })
         .catch(() => undefined);
     }, 220);
 
@@ -84,7 +109,7 @@ export default function HomePage() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [activeSearchSubject?.id, catalogSearch]);
+  }, [searchScopeKey, catalogSearch]);
 
   const activeSearchResult = searchResults[searchResultIndex] ?? searchResults[0] ?? null;
   const searchedBookCount = new Set(searchResults.map((item) => item.bookId)).size;
@@ -237,7 +262,10 @@ export default function HomePage() {
                 {activeSearchResult ? (
                   <div className="relative mx-auto mt-2 max-w-2xl">
                     <div className="rounded-3xl border border-slate-200 bg-white p-6 text-left text-lg leading-8 shadow-lg shadow-slate-200/60 dark:border-zinc-800 dark:bg-zinc-950 dark:shadow-black/20">
-                      <p className="text-xs uppercase tracking-[0.12em] text-sky-700 dark:text-cyan-300">{activeSearchResult.bookTitle}</p>
+                      <p className="text-xs uppercase tracking-[0.12em] text-sky-700 dark:text-cyan-300">{activeSearchSubject
+                          ? activeSearchResult.bookTitle
+                          : `${subjects.find((subject) => subject.id === activeSearchResult.subjectId)?.name ?? ""} · ${activeSearchResult.bookTitle}`}
+                      </p>
                       <h3 className="mt-2 text-2xl font-semibold">{activeSearchResult.chapterTitle}</h3>
                       <div
                         onClick={handleSnippetClick}
@@ -298,12 +326,29 @@ export default function HomePage() {
                         onClick={() => setIsSubjectPickerOpen((current) => !current)}
                         className="flex h-14 w-full items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 text-left text-sm font-semibold text-slate-900 shadow-sm transition hover:border-sky-300 hover:shadow-sky-100/80 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-cyan-400/60 dark:hover:shadow-cyan-500/10"
                       >
-                        <span className="truncate">{activeSearchSubject?.name ?? "Пән таңдау"}</span>
+                        <span className="truncate">{activeSearchSubject?.name ?? "Барлық пәндер"}</span>
                         <ChevronRight className={`h-4 w-4 text-sky-600 transition dark:text-cyan-300 ${isSubjectPickerOpen ? "rotate-90" : ""}`} />
                       </button>
 
                       {isSubjectPickerOpen ? (
                         <div className="absolute bottom-[calc(100%_+_0.9rem)] right-0 z-40 max-h-80 w-full overflow-y-auto rounded-3xl border border-slate-200/80 bg-white/95 p-2.5 shadow-[0_24px_80px_-28px_rgba(14,165,233,0.35)] backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-900/95 dark:shadow-[0_24px_80px_-28px_rgba(34,211,238,0.18)]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchSubjectId("");
+                              setIsSubjectPickerOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-3 text-left text-sm transition ${
+                              !activeSearchSubject
+                                ? "bg-sky-50 text-sky-800 shadow-sm dark:bg-cyan-500/10 dark:text-cyan-200"
+                                : "text-slate-700 hover:bg-slate-50 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                            }`}
+                          >
+                            <span className="truncate font-medium">Барлық пәндер</span>
+                            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] text-slate-500 dark:bg-zinc-800 dark:text-zinc-400">
+                              {subjects.reduce((total, subject) => total + subject.books.length, 0)}
+                            </span>
+                          </button>
                           {subjects.map((subject) => {
                             const active = activeSearchSubject?.id === subject.id;
 
@@ -335,8 +380,14 @@ export default function HomePage() {
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-sm">
                     <div className="flex flex-wrap gap-2 text-slate-500 dark:text-zinc-400">
-                      <span>{activeSearchSubject?.books.length ?? 0} кітап</span>
-                      <span>{activeSearchSubject?.books.reduce((total, book) => total + book.chapters.length, 0) ?? 0} тақырып</span>
+                      <span>{searchScope.reduce((total, subject) => total + subject.books.length, 0)} кітап</span>
+                      <span>
+                        {searchScope.reduce(
+                          (total, subject) => total + subject.books.reduce((sum, book) => sum + book.chapters.length, 0),
+                          0
+                        )}{" "}
+                        тақырып
+                      </span>
                       <span>{searchResults.length} нәтиже</span>
                     </div>
                     <span className="text-sky-700 dark:text-cyan-300">
