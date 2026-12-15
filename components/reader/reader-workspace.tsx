@@ -2058,6 +2058,11 @@ export function ReaderWorkspace({
                       manifest={pageBook}
                       topicOrder={resolved.chapters.map((topic) => topic.id)}
                       accentColor={activeBookTheme.accent}
+                      locate={
+                        searchParams.get("evidence")
+                          ? { text: searchParams.get("evidence") || "", chapterId: resolved.chapter.id }
+                          : null
+                      }
                       onPick={(hit) => {
                         setSearchMarks(hit.marks);
                         setPageJump((previous) => ({ page: hit.page, n: (previous?.n ?? 0) + 1 }));

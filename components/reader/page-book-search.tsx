@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Search, Sparkles, X } from "lucide-react";
 import { foldKazakh, splitSearchWords } from "@/lib/search-folding";
 import { loadTextChunk, type PageBookManifest, type PageMark, type TextLine } from "@/components/reader/page-book-viewer";
@@ -167,7 +167,8 @@ export function PageBookSearch({
   topicOrder,
   onPick,
   onClear,
-  accentColor
+  accentColor,
+  locate
 }: {
   bookId: string;
   subjectId: string;
@@ -178,6 +179,8 @@ export function PageBookSearch({
   /** Іздеу өрісі тазаланғанда — беттегі іздеу белгілерін алып тастау үшін. */
   onClear?: () => void;
   accentColor?: string;
+  /** Бекіту тестінен келгенде: оқулықтағы дәлел сөйлемді тауып, сол бетке апарып бояу. */
+  locate?: { text: string; chapterId: string } | null;
 }) {
   const [term, setTerm] = useState("");
   const [busy, setBusy] = useState(false);
@@ -215,6 +218,35 @@ export function PageBookSearch({
     }
     return { start, end };
   }
+
+  // Дәлел сөйлемді бір рет табамыз: алдымен тақырыптың бет аралығынан, болмаса бүкіл кітаптан
+  const locatedRef = useRef("");
+  useEffect(() => {
+    const text = locate?.text.trim();
+    if (!text || locatedRef.current === text) {
+      return;
+    }
+    locatedRef.current = text;
+    let cancelled = false;
+    void loadAllText(bookId, manifest)
+      .then((pages) => {
+        if (cancelled) {
+          return;
+        }
+        const range = topicRange(locate?.chapterId ?? "");
+        const found =
+          (range ? locatePassage(pages, text, range.start, range.end) : null) ??
+          locatePassage(pages, text, 1, manifest.pages);
+        if (found) {
+          onPick({ key: `e-${found.page}`, page: found.page, snippet: text, kind: "meaning", marks: found.marks });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locate?.text, locate?.chapterId, bookId]);
 
   async function runSearch(event?: React.FormEvent) {
     event?.preventDefault();

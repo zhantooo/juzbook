@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckSquare2, Download, Layers3, Plus, Save, Search, Square, Trash2 } from "lucide-react";
 import { SPEC_PRESETS, presetDescription } from "@/lib/specifications/informatics-ubt";
+import { SpecQuestionGenerator } from "@/components/admin/spec-question-generator";
 import type { SpecificationRecord, SubjectRecord } from "@/lib/types";
 
 type Props = {
@@ -274,6 +275,8 @@ export function SpecificationPanel({
           {importStatus ? <p className="text-xs text-slate-500 dark:text-zinc-400">{importStatus}</p> : null}
         </div>
       </div>
+
+      {activeSubjectId === "informatics" ? <SpecQuestionGenerator /> : null}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[280px_minmax(0,1fr)]">
         <div className="space-y-4">
