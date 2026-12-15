@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, ArrowUpToLine, ChevronLeft, ChevronRight } from "lucide-react";
+import { foldKazakh } from "@/lib/search-folding";
 
 /**
  * Кітапты түпнұсқа беттерімен көрсетеді.
@@ -16,8 +17,11 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
  * болса да алғашқы ашылуы бір-екі беттің салмағындай ғана.
  */
 
-/** Оқу бетін түпнұсқа беттермен көрсететін пәндер. */
-export const PAGE_BOOK_SUBJECTS = new Set(["informatics", "kazakh-history", "world-history"]);
+/**
+ * Түпнұсқа беттермен көрсетілмейтін пәндер. Қалған кез келген кітапта
+ * беттер дайын болса (манифест бар), оқу беті беттермен ашылады.
+ */
+export const PAGE_BOOK_EXCLUDED_SUBJECTS = new Set(["world-history"]);
 
 /** Скрипттегі `PIPELINE_VERSION`-мен бірге өзгереді. */
 const SUPPORTED_VERSION = 1;
@@ -33,7 +37,90 @@ export type PageBookManifest = {
 };
 
 /** Мәтін жолы: [x%, y%, ені%, биіктігі%, мәтін]. */
-type TextLine = [number, number, number, number, string];
+export type TextLine = [number, number, number, number, string];
+
+/**
+ * Беттегі белгі: оқушының маркері не іздеу нәтижесі.
+ * Орны жол нөмірі мен жолдағы әріп нөмірі арқылы беріледі (l1.c1 — l2.c2).
+ */
+export type PageMark = {
+  key: string;
+  page: number;
+  l1: number;
+  c1: number;
+  l2: number;
+  c2: number;
+  color: string;
+  kind: "highlight" | "search";
+};
+
+/** Маркердің `paragraphId`-і: `pg:<бет>:<l1>.<c1>-<l2>.<c2>`. */
+export function encodePageAnchor(anchor: { page: number; l1: number; c1: number; l2: number; c2: number }) {
+  return `pg:${anchor.page}:${anchor.l1}.${anchor.c1}-${anchor.l2}.${anchor.c2}`;
+}
+
+export function decodePageAnchor(value: string) {
+  const match = /^pg:(\d+):(\d+)\.(\d+)-(\d+)\.(\d+)$/.exec(value || "");
+  if (!match) {
+    return null;
+  }
+  const [page, l1, c1, l2, c2] = match.slice(1).map(Number);
+  return { page, l1, c1, l2, c2 };
+}
+
+/**
+ * Оқушы бет мәтінінен белгілеген жерді жол/әріп нөміріне айналдырады.
+ * Белгілеу бір беттің ішінде болмаса — `null`.
+ */
+export function getPageSelection(selection: Selection | null) {
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+    return null;
+  }
+  const range = selection.getRangeAt(0);
+  const point = (node: Node, offset: number, isEnd: boolean) => {
+    const element = node.nodeType === 3 ? node.parentElement : (node as Element);
+    const span = element?.closest<HTMLElement>("span[data-line]");
+    const pageElement = element?.closest<HTMLElement>("[data-book-page]");
+    if (!pageElement) {
+      return null;
+    }
+    const page = Number(pageElement.dataset.bookPage);
+    if (span) {
+      return { page, line: Number(span.dataset.line), char: node.nodeType === 3 ? offset : isEnd ? (span.textContent || "").length : 0 };
+    }
+    // Белгілеу жолдардың арасынан басталса не біткенде — шеткі жолды аламыз.
+    const spans = pageElement.querySelectorAll<HTMLElement>("span[data-line]");
+    if (!spans.length) {
+      return null;
+    }
+    const edge = isEnd ? spans[spans.length - 1] : spans[0];
+    return { page, line: Number(edge.dataset.line), char: isEnd ? (edge.textContent || "").length : 0 };
+  };
+  const start = point(range.startContainer, range.startOffset, false);
+  const end = point(range.endContainer, range.endOffset, true);
+  if (!start || !end || start.page !== end.page) {
+    return null;
+  }
+  // Жолдар бір-біріне бос орынсыз жабысып қалмауы үшін мәтінді жолдардан өзіміз құраймыз.
+  const pageElement = (range.startContainer.nodeType === 3
+    ? range.startContainer.parentElement
+    : (range.startContainer as Element)
+  )?.closest<HTMLElement>("[data-book-page]");
+  const parts: string[] = [];
+  pageElement?.querySelectorAll<HTMLElement>("span[data-line]").forEach((span) => {
+    const line = Number(span.dataset.line);
+    if (line < start.line || line > end.line) {
+      return;
+    }
+    const value = span.textContent || "";
+    parts.push(value.slice(line === start.line ? start.char : 0, line === end.line ? end.char : value.length));
+  });
+  const text = (parts.length ? parts.join(" ") : selection.toString()).replace(/\s+/g, " ").trim();
+  if (!text) {
+    return null;
+  }
+  return { page: start.page, l1: start.line, c1: start.char, l2: end.line, c2: end.char, text, rect: range.getBoundingClientRect() };
+}
 
 const manifestCache = new Map<string, Promise<PageBookManifest | null>>();
 
@@ -104,7 +191,7 @@ export function usePageBookManifest(bookId: string, enabled: boolean) {
 
 const textChunkCache = new Map<string, Promise<TextLine[][]>>();
 
-function loadTextChunk(bookId: string, chunk: number) {
+export function loadTextChunk(bookId: string, chunk: number) {
   const key = `${bookId}:${chunk}`;
   let pending = textChunkCache.get(key);
   if (!pending) {
@@ -159,6 +246,7 @@ function PageTextLayer({ lines, aspect }: { lines: TextLine[]; aspect: number })
       {lines.map(([x, y, w, h, text], index) => (
         <span
           key={index}
+          data-line={index}
           data-w={w}
           className="absolute origin-left whitespace-pre text-transparent selection:bg-sky-400/35"
           style={{
@@ -176,12 +264,61 @@ function PageTextLayer({ lines, aspect }: { lines: TextLine[]; aspect: number })
   );
 }
 
+/** Белгілерді (маркер, іздеу) жолдың үстіне түсті тікбұрыш етіп салады. */
+function PageMarksLayer({ lines, marks }: { lines: TextLine[]; marks: PageMark[] }) {
+  const rects: { key: string; left: number; top: number; width: number; height: number; color: string; kind: PageMark["kind"] }[] = [];
+  for (const mark of marks) {
+    for (let index = mark.l1; index <= mark.l2; index += 1) {
+      const line = lines[index];
+      if (!line) {
+        continue;
+      }
+      const [x, y, w, h, text] = line;
+      const length = Math.max(1, text.length);
+      const from = index === mark.l1 ? Math.min(mark.c1, length) : 0;
+      const to = index === mark.l2 ? Math.min(mark.c2, length) : length;
+      if (to <= from) {
+        continue;
+      }
+      rects.push({
+        key: `${mark.key}-${index}`,
+        left: x + (w * from) / length,
+        top: y - h * 0.08,
+        width: (w * (to - from)) / length,
+        height: h * 1.16,
+        color: mark.color,
+        kind: mark.kind
+      });
+    }
+  }
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      {rects.map((rect) => (
+        <div
+          key={rect.key}
+          data-mark-kind={rect.kind}
+          className={`absolute rounded-[2px] mix-blend-multiply ${rect.kind === "search" ? "ring-2 ring-amber-500/70" : ""}`}
+          style={{
+            left: `${rect.left}%`,
+            top: `${rect.top}%`,
+            width: `${rect.width}%`,
+            height: `${rect.height}%`,
+            background: rect.color,
+            opacity: rect.kind === "search" ? 0.45 : 0.55
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
 function BookPage({
   bookId,
   manifest,
   page,
   eager,
   armed,
+  marks,
   registerPage
 }: {
   bookId: string;
@@ -190,6 +327,7 @@ function BookPage({
   eager: boolean;
   /** Алғашқы өту біткенше басқа беттер жүктелмейді (1-беттен бастап бәрін тартпау үшін). */
   armed: boolean;
+  marks?: PageMark[];
   registerPage: (page: number, element: HTMLDivElement | null) => void;
 }) {
   const elementRef = useRef<HTMLDivElement | null>(null);
@@ -258,6 +396,7 @@ function BookPage({
           className="absolute inset-0 h-full w-full select-none"
         />
       ) : null}
+      {lines?.length && marks?.length ? <PageMarksLayer lines={lines} marks={marks} /> : null}
       {lines?.length ? <PageTextLayer lines={lines} aspect={manifest.aspect} /> : null}
     </div>
   );
@@ -267,7 +406,9 @@ export function PageBookViewer({
   bookId,
   manifest,
   initialPage,
-  jump
+  jump,
+  marks = [],
+  onNextTopic
 }: {
   bookId: string;
   manifest: PageBookManifest;
@@ -275,7 +416,17 @@ export function PageBookViewer({
   initialPage: number;
   /** Сол жақтағы тақырып басылғанда: `n` өзгерген сайын `page`-ке өтеді. */
   jump?: { page: number; n: number } | null;
+  /** Маркерлер мен іздеу белгілері. */
+  marks?: PageMark[];
+  /** Келесі тақырыпқа өту (соңғы тақырыпта берілмейді). */
+  onNextTopic?: () => void;
 }) {
+  const marksByPage = new Map<number, PageMark[]>();
+  for (const mark of marks) {
+    const list = marksByPage.get(mark.page) ?? [];
+    list.push(mark);
+    marksByPage.set(mark.page, list);
+  }
   const pageElements = useRef(new Map<number, HTMLDivElement>());
   const [currentPage, setCurrentPage] = useState(initialPage);
   const currentPageRef = useRef(initialPage);
@@ -373,6 +524,16 @@ export function PageBookViewer({
         <div className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white/95 px-2 py-1.5 text-sm shadow-sm backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
           <button
             type="button"
+            onClick={() => scrollToPage(1, "instant")}
+            disabled={currentPage <= 1}
+            className="rounded-full p-1.5 text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            aria-label="Кітаптың басына"
+            title="Кітаптың басына"
+          >
+            <ArrowUpToLine className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
             onClick={() => scrollToPage(currentPage - 1)}
             disabled={currentPage <= 1}
             className="rounded-full p-1.5 text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800"
@@ -409,6 +570,27 @@ export function PageBookViewer({
           >
             <ChevronRight className="h-4 w-4" />
           </button>
+          <button
+            type="button"
+            onClick={() => scrollToPage(total, "instant")}
+            disabled={currentPage >= total}
+            className="rounded-full p-1.5 text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            aria-label="Кітаптың соңына"
+            title="Кітаптың соңына"
+          >
+            <ArrowDownToLine className="h-4 w-4" />
+          </button>
+          {onNextTopic ? (
+            <button
+              type="button"
+              onClick={onNextTopic}
+              className="ml-1 inline-flex items-center gap-1 rounded-full bg-slate-900 px-3 py-1 text-xs font-semibold text-white transition hover:bg-slate-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
+              title="Келесі тақырыпқа өту"
+            >
+              Келесі тақырып
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -421,6 +603,7 @@ export function PageBookViewer({
             page={page}
             eager={page === firstEager || page === firstEager + 1}
             armed={armed}
+            marks={marksByPage.get(page)}
             registerPage={registerPage}
           />
         ))}

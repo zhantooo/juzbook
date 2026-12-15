@@ -10,9 +10,17 @@ import { RouteGuard } from "@/components/auth/route-guard";
 import { ChapterEditor } from "@/components/admin/chapter-editor";
 import { SourceAttributionBadge } from "@/components/books/source-attribution-badge";
 import { ReaderFlashcardsCard } from "@/components/flashcards/reader-flashcards-card";
-import { PlannerSidebarCard } from "@/components/planner/planner-sidebar-card";
 import { ContentRenderer } from "@/components/reader/content-renderer";
-import { PAGE_BOOK_SUBJECTS, PageBookViewer, usePageBookManifest } from "@/components/reader/page-book-viewer";
+import {
+  PAGE_BOOK_EXCLUDED_SUBJECTS,
+  PageBookViewer,
+  decodePageAnchor,
+  encodePageAnchor,
+  getPageSelection,
+  usePageBookManifest,
+  type PageMark
+} from "@/components/reader/page-book-viewer";
+import { PageBookSearch } from "@/components/reader/page-book-search";
 import { SiteHeader } from "@/components/site/site-header";
 import { useAuth } from "@/components/state/auth-context";
 import { useCatalog } from "@/components/state/catalog-context";
@@ -342,15 +350,16 @@ export function ReaderWorkspace({
   const isAdmin = session?.role === "ADMIN" || session?.role === "SUPERADMIN";
 
   /**
-   * Информатика мен тарих кітаптары мәтін ретінде емес, түпнұсқа беттерімен
-   * көрсетіледі. Беттер әлі дайындалмаған кітапта (манифест жоқ) бұрынғы
+   * Кітаптар мәтін ретінде емес, түпнұсқа беттерімен көрсетіледі
+   * (Дүниежүзі тарихынан басқа). Беттер әлі дайындалмаған кітапта (манифест жоқ) бұрынғы
    * мәтін көрінісі қалады. Әкімші мәтінді түзетіп отырғанда — редактор.
    */
-  const pageBookEnabled = Boolean(resolved && PAGE_BOOK_SUBJECTS.has(resolved.subject.id) && resolved.book.hasPdf);
+  const pageBookEnabled = Boolean(resolved && !PAGE_BOOK_EXCLUDED_SUBJECTS.has(resolved.subject.id) && resolved.book.hasPdf);
   const pageBookManifest = usePageBookManifest(bookId, pageBookEnabled);
   const isPageBookLoading = pageBookEnabled && pageBookManifest === undefined;
   const pageBook = pageBookManifest && !isEditingTopic ? pageBookManifest : null;
   const [pageJump, setPageJump] = useState<{ page: number; n: number } | null>(null);
+  const [searchMarks, setSearchMarks] = useState<PageMark[]>([]);
   // Конспект, тест, маркер панелі — оқушының құралы. Әкімші кітапты
   // тексеріп не түзетіп отырғанда ол тек орын алады, сондықтан жасырылады.
   const showStudyPanel = !isAdmin;
@@ -451,6 +460,49 @@ export function ReaderWorkspace({
 
     return Array.from(map.values());
   }, [bookId, chapterIdValue, highlights]);
+
+  /**
+   * Түпнұсқа беттердегі маркерлер бүкіл кітап бойынша көрсетіледі:
+   * оқушы беттен бетке айналдырып оқиды, тақырып шекарасы көрінбейді.
+   */
+  const pageHighlights = useMemo(() => {
+    if (!pageBook) {
+      return [] as HighlightRecord[];
+    }
+    return highlights
+      .filter((item) => item.bookId === bookId && decodePageAnchor(item.paragraphId))
+      .map((item) => ({ ...item, color: normalizeHighlightColor(item.color) }));
+  }, [bookId, highlights, pageBook]);
+
+  const pageMarks = useMemo(() => {
+    const marks: PageMark[] = [];
+    for (const item of pageHighlights) {
+      const anchor = decodePageAnchor(item.paragraphId);
+      if (anchor) {
+        marks.push({ key: item.id, ...anchor, color: item.color, kind: "highlight" });
+      }
+    }
+    return [...marks, ...searchMarks];
+  }, [pageHighlights, searchMarks]);
+
+  const visibleHighlights = pageBook ? pageHighlights : chapterHighlights;
+
+  /** Бет қай тақырыпқа жатады (тақырыптың басталу беті бойынша). */
+  function topicForPage(page: number) {
+    if (!pageBook || !resolved) {
+      return resolved?.chapter.id ?? "";
+    }
+    let found = resolved.chapters[0]?.id ?? resolved.chapter.id;
+    let foundPage = 0;
+    for (const topic of resolved.chapters) {
+      const start = pageBook.topicPages[topic.id];
+      if (start && start <= page && start >= foundPage) {
+        found = topic.id;
+        foundPage = start;
+      }
+    }
+    return found;
+  }
 
   useEffect(() => {
     const storedColor = window.localStorage.getItem(PINNED_COLOR_KEY);
@@ -707,6 +759,12 @@ export function ReaderWorkspace({
   }
 
   function scrollToHighlight(highlightId: string) {
+    const pageItem = pageHighlights.find((item) => item.id === highlightId);
+    const anchor = pageItem ? decodePageAnchor(pageItem.paragraphId) : null;
+    if (anchor) {
+      setPageJump((previous) => ({ page: anchor.page, n: (previous?.n ?? 0) + 1 }));
+      return;
+    }
     const target = document.getElementById(`highlight-${highlightId}`);
     if (!target) {
       return;
@@ -1260,7 +1318,7 @@ export function ReaderWorkspace({
 
     const articleRect = contentRef.current.getBoundingClientRect();
     const existingColor = existingHighlightId
-      ? chapterHighlights.find((item) => item.id === existingHighlightId)?.color
+      ? visibleHighlights.find((item) => item.id === existingHighlightId)?.color
       : null;
 
     setSelectionBox({
@@ -1281,7 +1339,7 @@ export function ReaderWorkspace({
 
     const normalizedColor = pinHighlightColor(nextColor ?? selectedHighlightColorRef.current);
     const existingHighlight = selectionBox.existingHighlightId
-      ? chapterHighlights.find((item) => item.id === selectionBox.existingHighlightId) ?? null
+      ? visibleHighlights.find((item) => item.id === selectionBox.existingHighlightId) ?? null
       : null;
 
     if (existingHighlight?.color === normalizedColor) {
@@ -1296,7 +1354,9 @@ export function ReaderWorkspace({
     addHighlight({
       subjectId: resolved.subject.id,
       bookId: resolved.book.id,
-      chapterId: resolved.chapter.id,
+      chapterId: decodePageAnchor(selectionBox.paragraphId)
+        ? topicForPage(decodePageAnchor(selectionBox.paragraphId)!.page)
+        : resolved.chapter.id,
       paragraphId: selectionBox.paragraphId,
       selectedText: selectionBox.text,
       color: normalizedColor
@@ -1316,6 +1376,23 @@ export function ReaderWorkspace({
       const text = selection?.toString().trim() ?? "";
 
       if (!text || !selection || selection.rangeCount === 0 || !contentRef.current) {
+        return;
+      }
+
+      // Түпнұсқа бет: белгіленген жерді бет/жол/әріп нөмірімен сақтаймыз.
+      if (pageBook) {
+        const pageSelection = getPageSelection(selection);
+        if (!pageSelection || !contentRef.current.contains(selection.anchorNode)) {
+          return;
+        }
+        const paragraphId = encodePageAnchor(pageSelection);
+        const existing = pageHighlights.find((item) => item.paragraphId === paragraphId);
+        openSelectionBoxByRect({
+          text: pageSelection.text,
+          paragraphId,
+          rect: pageSelection.rect,
+          existingHighlightId: existing?.id
+        });
         return;
       }
 
@@ -1367,7 +1444,7 @@ export function ReaderWorkspace({
       document.removeEventListener("mouseup", handleMouseUp);
       document.removeEventListener("mousedown", handlePointerDown);
     };
-  }, [chapterHighlights, continueReadingSettings.highlightMenuEnabled, pinnedHighlightColor]);
+  }, [chapterHighlights, pageHighlights, pageBook, continueReadingSettings.highlightMenuEnabled, pinnedHighlightColor]);
 
   function toggleSection(sectionId: string) {
     setOpenSections((current) =>
@@ -1434,6 +1511,57 @@ export function ReaderWorkspace({
       </div>
     );
   }
+
+
+  const selectionBoxNode = selectionBox ? (
+    <div
+      data-selection-box="true"
+      className="absolute z-40 w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
+      style={{ left: Math.max(selectionBox.x - 20, 0), top: Math.max(selectionBox.y - 126, 0) }}
+    >
+      <p className="mb-2 text-xs text-slate-500 dark:text-zinc-400">Белгіленген мәтін</p>
+      <div className="mb-3 flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+        <span>Түсті таңдаңыз</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {palette.map((item) => {
+          const active = draftHighlightColor === item.color;
+
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setSelectedHighlightColor(item.color);
+                applyHighlight(item.color);
+              }}
+              className={`h-8 w-8 rounded-full border-2 transition ${
+                active ? "border-slate-900 dark:border-zinc-50" : "border-white dark:border-zinc-900"
+              }`}
+              style={getSwatchStyle(item.color)}
+              title={item.label}
+              aria-label={item.label}
+            />
+          );
+        })}
+      </div>
+      {selectionBox.existingHighlightId ? (
+        <button
+          type="button"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            removeHighlight(selectionBox.existingHighlightId!);
+            closeSelectionBox();
+          }}
+          className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+        >
+          <Trash2 className="h-4 w-4" />
+          Маркерді өшіру
+        </button>
+      ) : null}
+    </div>
+  ) : null;
 
   if (!isReady && !initialSubjects?.length) {
     return null;
@@ -1675,13 +1803,18 @@ export function ReaderWorkspace({
                   ) : null}
 
                   {pageBook ? (
-                    <PageBookViewer
-                      key={pageBook.bookId}
-                      bookId={pageBook.bookId}
-                      manifest={pageBook}
-                      initialPage={pageBook.topicPages[resolved.chapter.id] ?? 1}
-                      jump={pageJump}
-                    />
+                    <div ref={contentRef} className="relative">
+                      <PageBookViewer
+                        key={pageBook.bookId}
+                        bookId={pageBook.bookId}
+                        manifest={pageBook}
+                        initialPage={pageBook.topicPages[resolved.chapter.id] ?? 1}
+                        jump={pageJump}
+                        marks={pageMarks}
+                        onNextTopic={nextTopic ? () => openTopic(nextTopic.id) : undefined}
+                      />
+                      {selectionBoxNode}
+                    </div>
                   ) : isPageBookLoading && !isEditingTopic ? (
                     <div className="relative z-10 mx-auto mt-10 aspect-[1/1.414] w-full max-w-[900px] animate-pulse rounded-md bg-slate-100 dark:bg-zinc-900" />
                   ) : isAdmin && isEditingTopic ? (
@@ -1728,55 +1861,7 @@ export function ReaderWorkspace({
                       }}
                     />
 
-                    {selectionBox ? (
-                      <div
-                        data-selection-box="true"
-                        className="absolute z-40 w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
-                        style={{ left: Math.max(selectionBox.x - 20, 0), top: Math.max(selectionBox.y - 126, 0) }}
-                      >
-                        <p className="mb-2 text-xs text-slate-500 dark:text-zinc-400">Белгіленген мәтін</p>
-                        <div className="mb-3 flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
-                          <span>Түсті таңдаңыз</span>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {palette.map((item) => {
-                            const active = draftHighlightColor === item.color;
-
-                            return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                onMouseDown={(event) => event.preventDefault()}
-                                onClick={() => {
-                                  setSelectedHighlightColor(item.color);
-                                  applyHighlight(item.color);
-                                }}
-                                className={`h-8 w-8 rounded-full border-2 transition ${
-                                  active ? "border-slate-900 dark:border-zinc-50" : "border-white dark:border-zinc-900"
-                                }`}
-                                style={getSwatchStyle(item.color)}
-                                title={item.label}
-                                aria-label={item.label}
-                              />
-                            );
-                          })}
-                        </div>
-                        {selectionBox.existingHighlightId ? (
-                          <button
-                            type="button"
-                            onMouseDown={(event) => event.preventDefault()}
-                            onClick={() => {
-                              removeHighlight(selectionBox.existingHighlightId!);
-                              closeSelectionBox();
-                            }}
-                            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                            Маркерді өшіру
-                          </button>
-                        ) : null}
-                      </div>
-                    ) : null}
+                    {selectionBoxNode}
 
                     <div className="mt-12 flex flex-col gap-3 border-t border-slate-200/80 pt-6 dark:border-zinc-800 sm:flex-row sm:items-center sm:justify-between">
                       <button
@@ -1830,6 +1915,20 @@ export function ReaderWorkspace({
                   <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-zinc-400">
                     Осы жерде тест дайындап, маркерлерді қарап, конспект жазып отыра аласыз.
                   </p>
+
+                  {pageBook ? (
+                    <PageBookSearch
+                      bookId={pageBook.bookId}
+                      subjectId={resolved.subject.id}
+                      manifest={pageBook}
+                      topicOrder={resolved.chapters.map((topic) => topic.id)}
+                      accentColor={activeBookTheme.accent}
+                      onPick={(hit) => {
+                        setSearchMarks(hit.marks);
+                        setPageJump((previous) => ({ page: hit.page, n: (previous?.n ?? 0) + 1 }));
+                      }}
+                    />
+                  ) : null}
 
                   {SHOW_ORIGINAL_PDF && resolved.book.hasPdf ? (
                     <div className="mt-5 rounded-3xl border border-slate-200/80 bg-slate-50 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
@@ -2022,7 +2121,7 @@ export function ReaderWorkspace({
                     </div>
 
                     <div className="mt-3 space-y-2">
-                      {chapterHighlights.slice(0, 8).map((item) => (
+                      {visibleHighlights.slice(0, pageBook ? 30 : 8).map((item) => (
                         <div key={item.id} className="rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm dark:border-zinc-800 dark:bg-zinc-900">
                           <div className="flex items-start gap-3">
                             <button
@@ -2058,7 +2157,7 @@ export function ReaderWorkspace({
                     </div>
                   </div>
 
-                  {/* Флешкарта мен жоспар профильдегі баптауға бағынады (тек оқу бетінде) */}
+                  {/* Флешкарта профильдегі баптауға бағынады (тек оқу бетінде). Жоспар бұл панельден алынды. */}
                   {continueReadingSettings.flashcardsEnabled ? (
                     <ReaderFlashcardsCard
                       subjectId={resolved.subject.id}
@@ -2071,14 +2170,6 @@ export function ReaderWorkspace({
                     />
                   ) : null}
 
-                  {continueReadingSettings.plannerEnabled ? (
-                    <PlannerSidebarCard
-                      subjectId={resolved.subject.id}
-                      bookId={resolved.book.id}
-                      topicId={resolved.chapter.id}
-                      accentColor={activeBookTheme.accent}
-                    />
-                  ) : null}
                 </aside>
                 ) : null}
               </div>
