@@ -203,6 +203,9 @@ export function ReaderWorkspace({
   const [pinnedHighlightColor, setPinnedHighlightColor] = useState<HighlightColor>(palette[0].color);
   const [openSections, setOpenSections] = useState<string[]>([]);
   const [openChapterGroups, setOpenChapterGroups] = useState<string[]>([]);
+  /** Беттер режимінде экранда тұрған бет. */
+  const [viewPage, setViewPage] = useState<number | null>(null);
+  const tocRef = useRef<HTMLElement | null>(null);
   const [isPdfOpen, setIsPdfOpen] = useState(false);
   const [audioUrl, setAudioUrl] = useState("");
   const [isAudioLoading, setIsAudioLoading] = useState(false);
@@ -430,7 +433,11 @@ export function ReaderWorkspace({
   const noteTargetBook = noteTargetBooks.find((book) => book.id === summaryTargetBookId) ?? resolved?.book ?? null;
   const noteTargetTopics = noteTargetBook?.chapters ?? [];
   const noteTargetTopic = noteTargetTopics.find((topic) => topic.id === summaryTargetChapterId) ?? resolved?.chapter ?? null;
-  const activeTopicIndex = resolved?.chapters.findIndex((topic) => topic.id === resolved.chapter.id) ?? -1;
+  // Беттер режимінде белсенді тақырып — экранда тұрған беттің тақырыбы.
+  const currentTopicId = pageBook && viewPage ? topicForPage(viewPage) : resolved?.chapter.id ?? "";
+  const activeTopicIndex = resolved?.chapters.findIndex((topic) => topic.id === currentTopicId) ?? -1;
+  const currentTopic =
+    (resolved && activeTopicIndex >= 0 ? resolved.chapters[activeTopicIndex] : null) ?? resolved?.chapter ?? { id: "", title: "" };
   const nextTopic =
     resolved && activeTopicIndex >= 0 && activeTopicIndex < resolved.chapters.length - 1
       ? resolved.chapters[activeTopicIndex + 1]
@@ -565,6 +572,39 @@ export function ReaderWorkspace({
       current.includes(chapterGroupId) ? current : [...current, chapterGroupId]
     );
   }, [resolved?.chapterGroup?.id, resolved?.section?.id]);
+
+  useEffect(() => {
+    setViewPage(null);
+  }, [bookId]);
+
+  // Кітапты айналдырғанда сол жақ мазмұндағы тақырып та бірге ауысады:
+  // бөлімі ашылады да, тақырып мазмұнның көрінетін жеріне жайлап жылжиды.
+  useEffect(() => {
+    if (!pageBook || !resolved || !currentTopicId) {
+      return;
+    }
+    for (const section of resolved.sections) {
+      const group = section.chapters.find((item) => item.topics.some((topic) => topic.id === currentTopicId));
+      if (group) {
+        setOpenSections((current) => (current.includes(section.id) ? current : [...current, section.id]));
+        setOpenChapterGroups((current) => (current.includes(group.id) ? current : [...current, group.id]));
+        break;
+      }
+    }
+    const frame = requestAnimationFrame(() => {
+      const container = tocRef.current;
+      const item = container?.querySelector<HTMLElement>(`[data-toc-topic="${currentTopicId}"]`);
+      if (!container || !item || container.scrollHeight <= container.clientHeight) {
+        return;
+      }
+      const containerBox = container.getBoundingClientRect();
+      const itemBox = item.getBoundingClientRect();
+      const target = container.scrollTop + (itemBox.top - containerBox.top) - container.clientHeight / 3;
+      container.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTopicId, pageBook]);
 
   useEffect(() => {
     if (!resolved || isSummaryModalOpen) {
@@ -1477,13 +1517,14 @@ export function ReaderWorkspace({
     return (
       <div className="mt-3 space-y-1.5 border-l border-slate-200 pl-3 dark:border-zinc-800">
         {topics.map((topic) => {
-          const active = topic.id === resolved?.chapter.id;
+          const active = topic.id === currentTopicId;
           const completed = hasCompletedChapter(topic.id);
 
           return (
             <button
               key={topic.id}
               type="button"
+              data-toc-topic={topic.id}
               onClick={() => openTopic(topic.id)}
               className={`block w-full rounded-2xl border px-3 py-2.5 text-left transition ${
                 active
@@ -1624,7 +1665,7 @@ export function ReaderWorkspace({
                     : "xl:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[330px_minmax(0,1fr)]"
                 }`}
               >
-                <aside className="custom-scrollbar glass-card h-fit w-full min-w-0 self-start overflow-x-hidden p-5 lg:sticky lg:top-24 lg:max-h-[calc(100vh_-_7rem)] lg:overflow-y-auto">
+                <aside ref={tocRef} className="custom-scrollbar glass-card h-fit w-full min-w-0 self-start overflow-x-hidden p-5 lg:sticky lg:top-24 lg:max-h-[calc(100vh_-_7rem)] lg:overflow-y-auto">
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-xs uppercase tracking-[0.12em] text-slate-500 dark:text-zinc-400">Кітап құрылымы</p>
                     <span className="text-xs text-emerald-600 dark:text-emerald-300">
@@ -1699,20 +1740,20 @@ export function ReaderWorkspace({
                       ) : null}
                       <button
                         type="button"
-                        onClick={() => toggleChapterCompletion(resolved.chapter.id)}
+                        onClick={() => toggleChapterCompletion(currentTopic.id)}
                         className={`inline-flex items-center gap-2 rounded-full px-4 py-3 text-sm font-medium transition ${
-                          hasCompletedChapter(resolved.chapter.id)
+                          hasCompletedChapter(currentTopic.id)
                             ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
                             : "border border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:text-sky-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-cyan-500/50 dark:hover:text-cyan-300"
                         }`}
                       >
                         <CheckCircle2 className="h-4 w-4" />
-                        {hasCompletedChapter(resolved.chapter.id) ? "Оқылды деп белгіленді" : "Оқылды деп белгілеу"}
+                        {hasCompletedChapter(currentTopic.id) ? "Оқылды деп белгіленді" : "Оқылды деп белгілеу"}
                       </button>
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm leading-6 text-slate-500 dark:text-zinc-400">{resolved.subject.name}</p>
-                      <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] text-slate-950 dark:text-zinc-50 md:text-5xl">{resolved.chapter.title}</h1>
+                      <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] text-slate-950 dark:text-zinc-50 md:text-5xl">{currentTopic.title}</h1>
                       {pageBook || isPageBookLoading ? null : (
                         <p className="mt-4 max-w-4xl text-base leading-8 text-slate-600 dark:text-zinc-400">{resolved.chapter.excerpt}</p>
                       )}
@@ -1812,6 +1853,7 @@ export function ReaderWorkspace({
                         jump={pageJump}
                         marks={pageMarks}
                         onNextTopic={nextTopic ? () => openTopic(nextTopic.id) : undefined}
+                        onPageChange={setViewPage}
                       />
                       {selectionBoxNode}
                     </div>

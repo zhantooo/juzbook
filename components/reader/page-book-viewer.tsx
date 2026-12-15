@@ -408,7 +408,8 @@ export function PageBookViewer({
   initialPage,
   jump,
   marks = [],
-  onNextTopic
+  onNextTopic,
+  onPageChange
 }: {
   bookId: string;
   manifest: PageBookManifest;
@@ -420,6 +421,8 @@ export function PageBookViewer({
   marks?: PageMark[];
   /** Келесі тақырыпқа өту (соңғы тақырыпта берілмейді). */
   onNextTopic?: () => void;
+  /** Экрандағы бет ауысқанда шақырылады. */
+  onPageChange?: (page: number) => void;
 }) {
   const marksByPage = new Map<number, PageMark[]>();
   for (const mark of marks) {
@@ -432,6 +435,11 @@ export function PageBookViewer({
   const currentPageRef = useRef(initialPage);
   currentPageRef.current = currentPage;
   const [pageInput, setPageInput] = useState(String(initialPage));
+  const onPageChangeRef = useRef(onPageChange);
+  onPageChangeRef.current = onPageChange;
+  useEffect(() => {
+    onPageChangeRef.current?.(currentPage);
+  }, [currentPage]);
   const visible = useRef(new Map<number, number>());
   const observerRef = useRef<IntersectionObserver | null>(null);
 
