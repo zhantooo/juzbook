@@ -16,6 +16,7 @@ import type {
   FlashcardStatus,
   DailyReadingRecord,
   HighlightRecord,
+  HighlightFolder,
   LastReadRecord,
   NoteRecord,
   ReaderFeature,
@@ -38,6 +39,8 @@ type AuthContextValue = {
   session: SessionUser | null;
   notes: NoteRecord[];
   highlights: HighlightRecord[];
+  /** Маркер қалталары */
+  highlightFolders: HighlightFolder[];
   flashcards: FlashcardRecord[];
   summaries: SummaryRecord[];
   completedChapters: CompletedChapterRecord[];
@@ -67,6 +70,12 @@ type AuthContextValue = {
   addNote: (note: Omit<NoteRecord, "id" | "userEmail" | "createdAt">) => void;
   addHighlight: (highlight: Omit<HighlightRecord, "id" | "userEmail" | "createdAt">) => void;
   removeHighlight: (highlightId: string) => void;
+  /** Жаңа қалта ашады, оның id-ін қайтарады (атау бос болса — null). */
+  addHighlightFolder: (name: string) => string | null;
+  renameHighlightFolder: (folderId: string, name: string) => void;
+  /** Қалтаны өшіреді; ішіндегі маркерлер қалтасыз қалады. */
+  removeHighlightFolder: (folderId: string) => void;
+  moveHighlightToFolder: (highlightId: string, folderId: string | null) => void;
   saveFlashcard: (flashcard: Omit<FlashcardRecord, "id" | "userEmail" | "createdAt">) => void;
   removeFlashcard: (flashcardId: string) => void;
   /** Қолмен жазылған флешкарта (сұрақ + жауап, тақырыпқа байлау міндетті емес) */
@@ -106,6 +115,7 @@ type AuthContextValue = {
 const SESSION_KEY = "juzbook-session";
 const NOTES_KEY = "juzbook-notes";
 const HIGHLIGHTS_KEY = "juzbook-highlights";
+const HIGHLIGHT_FOLDERS_KEY = "juzbook-highlight-folders";
 const FLASHCARDS_KEY = "juzbook-flashcards";
 const SUMMARIES_KEY = "juzbook-summaries";
 const COMPLETED_KEY = "juzbook-completed";
@@ -258,6 +268,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionUser | null>(null);
   const [notes, setNotes] = useState<NoteRecord[]>([]);
   const [highlights, setHighlights] = useState<HighlightRecord[]>([]);
+  const [highlightFolders, setHighlightFolders] = useState<HighlightFolder[]>([]);
   const [flashcards, setFlashcards] = useState<FlashcardRecord[]>([]);
   const [summaries, setSummaries] = useState<SummaryRecord[]>([]);
   const [completedChapters, setCompletedChapters] = useState<CompletedChapterRecord[]>([]);
@@ -311,6 +322,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return {
       notes,
       highlights,
+      highlightFolders,
       flashcards,
       summaries,
       completedChapters,
@@ -331,6 +343,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   function applyState(data: Record<string, unknown>) {
     if (Array.isArray(data.notes)) setNotes(data.notes as NoteRecord[]);
     if (Array.isArray(data.highlights)) setHighlights(data.highlights as HighlightRecord[]);
+    if (Array.isArray(data.highlightFolders)) setHighlightFolders(data.highlightFolders as HighlightFolder[]);
     if (Array.isArray(data.flashcards)) setFlashcards(data.flashcards as FlashcardRecord[]);
     if (Array.isArray(data.summaries)) setSummaries(data.summaries as SummaryRecord[]);
     if (Array.isArray(data.completedChapters)) {
@@ -363,6 +376,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setServerTotalReadingSeconds(0);
     setNotes(loadFromStorage<NoteRecord[]>(NOTES_KEY, []));
     setHighlights(loadFromStorage<HighlightRecord[]>(HIGHLIGHTS_KEY, []));
+    setHighlightFolders(loadFromStorage<HighlightFolder[]>(HIGHLIGHT_FOLDERS_KEY, []));
     setFlashcards(loadFromStorage<FlashcardRecord[]>(FLASHCARDS_KEY, []));
     setSummaries(loadFromStorage<SummaryRecord[]>(SUMMARIES_KEY, []));
     setCompletedChapters(loadFromStorage<CompletedChapterRecord[]>(COMPLETED_KEY, []));
@@ -549,6 +563,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     saveToStorage(SESSION_KEY, session);
     saveToStorage(NOTES_KEY, notes);
     saveToStorage(HIGHLIGHTS_KEY, highlights);
+    saveToStorage(HIGHLIGHT_FOLDERS_KEY, highlightFolders);
     saveToStorage(FLASHCARDS_KEY, flashcards);
     saveToStorage(SUMMARIES_KEY, summaries);
     saveToStorage(COMPLETED_KEY, completedChapters);
@@ -587,6 +602,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     completedChapters,
     continueReadingSettings,
     highlights,
+    highlightFolders,
     flashcards,
     isHydrated,
     lastReads,
@@ -608,6 +624,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       notes: session ? notes.filter((note) => note.userEmail === session.email) : [],
       highlights: session ? highlights.filter((item) => item.userEmail === session.email) : [],
+      highlightFolders: session ? highlightFolders.filter((item) => item.userEmail === session.email) : [],
       flashcards: session ? flashcards.filter((item) => item.userEmail === session.email) : [],
       summaries: session ? summaries.filter((item) => item.userEmail === session.email) : [],
       completedChapters,
@@ -711,6 +728,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       removeHighlight: (highlightId) => {
         setHighlights((current) => current.filter((item) => item.id !== highlightId));
+      },
+      addHighlightFolder: (name) => {
+        const cleanName = sanitizePlainText(name).replace(/\s+/g, " ").trim().slice(0, 60);
+        if (!session || !cleanName) {
+          return null;
+        }
+        const folder: HighlightFolder = {
+          id: `folder-${Math.random().toString(36).slice(2, 10)}`,
+          userEmail: session.email,
+          name: cleanName,
+          createdAt: new Date().toISOString()
+        };
+        setHighlightFolders((current) => [...current, folder]);
+        return folder.id;
+      },
+      renameHighlightFolder: (folderId, name) => {
+        const cleanName = sanitizePlainText(name).replace(/\s+/g, " ").trim().slice(0, 60);
+        if (!cleanName) {
+          return;
+        }
+        setHighlightFolders((current) =>
+          current.map((folder) => (folder.id === folderId ? { ...folder, name: cleanName } : folder))
+        );
+      },
+      removeHighlightFolder: (folderId) => {
+        setHighlightFolders((current) => current.filter((folder) => folder.id !== folderId));
+        setHighlights((current) =>
+          current.map((item) => (item.folderId === folderId ? { ...item, folderId: null } : item))
+        );
+      },
+      moveHighlightToFolder: (highlightId, folderId) => {
+        setHighlights((current) =>
+          current.map((item) => (item.id === highlightId ? { ...item, folderId } : item))
+        );
       },
       saveFlashcard: (flashcard) => {
         if (!session) {
@@ -1132,6 +1183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       completedChapters,
       continueReadingSettings,
       highlights,
+      highlightFolders,
       flashcards,
       isReady,
       lastReads,

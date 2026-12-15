@@ -119,6 +119,16 @@ export type HighlightRecord = {
   paragraphId: string;
   selectedText: string;
   color: HighlightColor;
+  /** Маркер салынған қалта (бос болса — қалтасыз). */
+  folderId?: string | null;
+  createdAt: string;
+};
+
+/** Маркерлерді тақырып бойынша жинайтын қалта. */
+export type HighlightFolder = {
+  id: string;
+  userEmail: string;
+  name: string;
   createdAt: string;
 };
 
