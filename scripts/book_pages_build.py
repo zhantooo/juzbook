@@ -20,7 +20,7 @@
 тек жаңа не өзгерген кітаптар өңделеді.
 
 Қолданылуы:
-  python scripts/book_pages_build.py --subjects informatics,kazakh-history \
+  python scripts/book_pages_build.py [--subjects informatics,kazakh-history] \
       --out generated/book-pages [--books <id,id>] [--upload] [--force]
 
 Орта айнымалылары (--upload үшін):
@@ -442,7 +442,8 @@ def already_built(book_id):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--site", default=os.environ.get("JUZBOOK_SITE_URL", "https://juzbook.vercel.app"))
-    parser.add_argument("--subjects", default="informatics,kazakh-history")
+    parser.add_argument("--subjects", default="", help="тек осы пәндер (id, үтірмен; бос болса — бәрі)")
+    parser.add_argument("--exclude-subjects", default="world-history", help="бұл пәндер өңделмейді")
     parser.add_argument("--books", default="", help="тек осы кітаптар (id, үтірмен)")
     parser.add_argument("--out", default="generated/book-pages")
     parser.add_argument("--pdf-dir", default="", help="PDF-тер дайын жатқан қалта (<id>.pdf), сайттан жүктемеу үшін")
@@ -454,6 +455,7 @@ def main():
 
     site = args.site.rstrip("/")
     wanted_subjects = {s.strip() for s in args.subjects.split(",") if s.strip()}
+    excluded_subjects = {s.strip() for s in args.exclude_subjects.split(",") if s.strip()}
     wanted_books = {b.strip() for b in args.books.split(",") if b.strip()}
 
     if args.upload:
@@ -463,6 +465,8 @@ def main():
     jobs = []
     for subject in subjects:
         if wanted_subjects and subject.get("id") not in wanted_subjects:
+            continue
+        if subject.get("id") in excluded_subjects:
             continue
         for book in subject.get("books") or []:
             if wanted_books and book["id"] not in wanted_books:

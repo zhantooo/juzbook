@@ -20,8 +20,8 @@ on:
   workflow_dispatch:
     inputs:
       subjects:
-        description: "Пәндер (үтірмен)"
-        default: "informatics,kazakh-history"
+        description: "Тек осы пәндер (үтірмен; бос болса — Дүниежүзі тарихынан басқасының бәрі)"
+        default: ""
       books:
         description: "Тек осы кітаптар (id, үтірмен; бос болса — пәннің бәрі)"
         default: ""
@@ -40,7 +40,7 @@ jobs:
   build:
     name: Беттерді жасау және жүктеу
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 340
 
     env:
       JUZBOOK_SITE_URL: ${{ vars.JUZBOOK_SITE_URL || 'https://juzbook.vercel.app' }}
@@ -78,11 +78,12 @@ jobs:
 
       - name: Беттерді жасау
         env:
-          INPUT_SUBJECTS: ${{ github.event.inputs.subjects || 'informatics,kazakh-history' }}
+          INPUT_SUBJECTS: ${{ github.event.inputs.subjects }}
           INPUT_BOOKS: ${{ github.event.inputs.books }}
           INPUT_FORCE: ${{ github.event.inputs.force }}
         run: |
-          args=(--upload --subjects "$INPUT_SUBJECTS")
+          args=(--upload)
+          if [ -n "$INPUT_SUBJECTS" ]; then args+=(--subjects "$INPUT_SUBJECTS"); fi
           if [ -n "$INPUT_BOOKS" ]; then args+=(--books "$INPUT_BOOKS"); fi
           if [ "$INPUT_FORCE" = "true" ]; then args+=(--force); fi
           python scripts/book_pages_build.py "${args[@]}"
