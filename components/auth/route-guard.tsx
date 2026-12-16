@@ -44,7 +44,7 @@ export function RouteGuard({
           ? session.role === "SUPERADMIN"
           : role === "ADMIN"
             ? session.role === "ADMIN" || session.role === "SUPERADMIN"
-            : session.role === "USER";
+            : true; // Оқушы беттері (кабинет, бақ, конспект…) әкімшіге де ашық: ол платформаны оқушы көзімен тексереді
 
       if (!hasAccess) {
         router.push(getAllowedRedirect(session.role));
@@ -59,7 +59,7 @@ export function RouteGuard({
         ? session.role === "SUPERADMIN"
         : role === "ADMIN"
           ? session.role === "ADMIN" || session.role === "SUPERADMIN"
-          : session.role === "USER";
+          : true;
 
   if (!isReady || !session || !hasAccess) {
     return (
