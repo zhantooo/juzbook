@@ -189,7 +189,7 @@ export function validateSpecQuestions(raw: unknown, sourceText: string, objectiv
     else if (!validCorrect) reason = "дұрыс жауап индексі жарамсыз";
     else if (kind === "single" && correct.length !== 1) reason = "бір дұрыс жауап болуы керек";
     else if (kind === "multi" && (correct.length < 1 || correct.length > 3)) reason = "1–3 дұрыс жауап болуы керек";
-    else if (/суретте|суретке қара|кестеде көрсетілген/i.test(stem)) reason = "суретке сілтейді";
+    else if (/(^|[^\p{L}])(суретте|суретке қара|кестеде көрсетілген)/iu.test(stem)) reason = "суретке сілтейді";
     else if (evidence.split(/\s+/).length < 4 || !foldedSource.includes(foldForMatch(evidence))) {
       reason = "дәлел мәтіннен табылмады";
     }
