@@ -11,7 +11,7 @@ export const maxDuration = 120;
 export const dynamic = "force-dynamic";
 
 /** Бір сұраныста құрастырылатын сұрақ саны: модель сапасы мен уақыт шегінің ортасы */
-const BATCH_SIZE = 12;
+const BATCH_SIZE = 6;
 const SOURCE = "spec";
 
 /**
@@ -107,7 +107,7 @@ export async function POST(request: Request) {
       topicTitle: chapter.title,
       section,
       objectives: objectives.map((objective) => ({ code: objective.code, text: objective.text })),
-      text: text.slice(0, 40000),
+      text: text.slice(0, 24000),
       count: Math.min(BATCH_SIZE, plan.target - have),
       avoid: previous.map((item) => item.prompt.slice(0, 100))
     });
