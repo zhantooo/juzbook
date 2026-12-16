@@ -31,13 +31,15 @@ const userLinks: HeaderLink[] = [
 
 const adminLinks: HeaderLink[] = [
   { href: "/admin", label: "Каталог", icon: Settings },
-  { href: "/admin?panel=stats", label: "Статистика", icon: ChartColumnBig }
+  { href: "/admin?panel=stats", label: "Статистика", icon: ChartColumnBig },
+  { href: "/profile", label: "Кабинетім" }
 ];
 
 const superAdminLinks: HeaderLink[] = [
   { href: "/admin/users", label: "Пайдаланушылар", icon: Users },
   { href: "/admin", label: "Каталог", icon: ShieldCheck },
-  { href: "/admin?panel=stats", label: "Статистика", icon: ChartColumnBig }
+  { href: "/admin?panel=stats", label: "Статистика", icon: ChartColumnBig },
+  { href: "/profile", label: "Кабинетім" }
 ];
 
 function getTodayReminderKey() {
