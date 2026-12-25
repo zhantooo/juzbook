@@ -1,0 +1,62 @@
+import type { PracticeCheck, PracticeFiles, PracticeTask } from "@/lib/practice/types";
+
+const js = JSON.stringify;
+
+/** Бастапқы HTML кодта осы селекторға сай элемент бар */
+export const has = (selector: string, label: string): PracticeCheck => ({
+  label,
+  test: `!!doc.querySelector(${js(selector)})`
+});
+
+/** Осындай элементтің саны кемінде n */
+export const count = (selector: string, n: number, label: string): PracticeCheck => ({
+  label,
+  test: `doc.querySelectorAll(${js(selector)}).length >= ${n}`
+});
+
+/** Элементтің мәтіні дәл осындай */
+export const text = (selector: string, value: string, label?: string): PracticeCheck => ({
+  label: label ?? `Мәтіні дұрыс: «${value}»`,
+  test: `$$raw(${js(selector)}).some((el) => norm(el.textContent) === ${js(value)})`
+});
+
+/** Браузер есептеген стиль осы мәнге тең */
+export const style = (selector: string, property: string, value: string, label?: string): PracticeCheck => ({
+  label: label ?? `\`${property}: ${value}\` қолданылды`,
+  test: `same(${js(selector)}, ${js(property)}, ${js(value)})`
+});
+
+/** Код мәтінінде осы құрылым бар */
+export const code = (re: string, label: string): PracticeCheck => ({ label, re });
+
+export const test = (expression: string, label: string): PracticeCheck => ({ label, test: expression });
+
+export const result = (label = "Нәтиже дұрыс"): PracticeCheck => ({ label, result: true });
+
+export const probe = (label: string): PracticeCheck => ({ label, probe: true });
+
+type Draft = Omit<PracticeTask, "files" | "solution"> & {
+  files?: PracticeFiles | string;
+  solution: PracticeFiles | string;
+};
+
+const make = (main: string) => (draft: Draft): PracticeTask => ({
+  ...draft,
+  files: typeof draft.files === "string" || !draft.files ? { [main]: draft.files ?? "" } : draft.files,
+  solution: typeof draft.solution === "string" ? { [main]: draft.solution } : draft.solution
+});
+
+export const htmlTask = make("index.html");
+export const phpTask = make("main.php");
+export const sqlTask = make("query.sql");
+
+/** CSS жаттығуы: HTML дайын тұрады, оқушы style.css жазады */
+export function cssTask(draft: Omit<PracticeTask, "files" | "solution"> & { html: string; css?: string; solution: string }): PracticeTask {
+  const { html, css = "", solution, ...rest } = draft;
+  const page = `<link rel="stylesheet" href="style.css">\n${html}`;
+  return {
+    ...rest,
+    files: { "style.css": css, "index.html": page },
+    solution: { "style.css": solution, "index.html": page }
+  };
+}
