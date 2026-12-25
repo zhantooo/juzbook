@@ -58,6 +58,8 @@ type AuthContextValue = {
   avatar: AvatarLook;
   /** Пән бойынша кітаптар реті мен жасырылған кітаптар (subjectId → баптау) */
   bookPreferences: Record<string, BookPreference>;
+  /** Практикада орындалған тапсырмалар: «html/structure» */
+  practiceProgress: string[];
   isReady: boolean;
   refreshSession: () => Promise<SessionUser | null>;
   logout: () => void;
@@ -109,6 +111,7 @@ type AuthContextValue = {
   /** Бір не бірнеше флешкартаның жаттау күйін қояды (мысалы, «білемін» не «басынан») */
   setFlashcardStatus: (flashcardIds: string[], status: FlashcardStatus) => void;
   setAvatarLook: (patch: Partial<AvatarLook>) => void;
+  completePractice: (taskKey: string) => void;
   saveBookPreference: (subjectId: string, preference: BookPreference) => void;
 };
 
@@ -129,6 +132,7 @@ const TREE_KEY = "juzbook-tree-stats";
 const PROFILE_KEY = "juzbook-profile";
 const TODO_KEY = "juzbook-todo-tasks";
 const AVATAR_KEY = "juzbook-avatar";
+const PRACTICE_KEY = "juzbook-practice-progress";
 const BOOK_PREFS_KEY = "juzbook-book-preferences";
 /** Серверге жіберілген соңғы күйдің уақыты — құрылғылар арасында салыстыру үшін */
 const STATE_VERSION_KEY = "juzbook-state-version";
@@ -283,6 +287,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [todoTasks, setTodoTasks] = useState<TodoTaskRecord[]>([]);
   const [avatar, setAvatar] = useState<AvatarLook>(DEFAULT_AVATAR);
   const [bookPreferences, setBookPreferences] = useState<Record<string, BookPreference>>({});
+  const [practiceProgress, setPracticeProgress] = useState<string[]>([]);
   const [isHydrated, setIsHydrated] = useState(false);
   // Сервердегі күй жүктелгенше жергілікті күйді серверге жазбаймыз
   const stateLoadedRef = useRef(false);
@@ -335,7 +340,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       treeStats,
       todoTasks,
       avatar,
-      bookPreferences
+      bookPreferences,
+      practiceProgress
     };
   }
 
@@ -367,6 +373,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     }
     if (data.treeStats) setTreeStats(normalizeTreeStats(data.treeStats as TreeStats));
+    if (Array.isArray(data.practiceProgress)) setPracticeProgress(data.practiceProgress as string[]);
     if (data.avatar) setAvatar(normalizeAvatarLook(data.avatar));
     if (data.bookPreferences) setBookPreferences(normalizeBookPreferences(data.bookPreferences));
   }
@@ -401,6 +408,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     setTreeStats(normalizeTreeStats(loadFromStorage<TreeStats>(TREE_KEY, defaultTreeStats)));
     setAvatar(normalizeAvatarLook(loadFromStorage<unknown>(AVATAR_KEY, DEFAULT_AVATAR)));
+    setPracticeProgress(loadFromStorage<string[]>(PRACTICE_KEY, []));
     setBookPreferences(normalizeBookPreferences(loadFromStorage<unknown>(BOOK_PREFS_KEY, {})));
     setIsHydrated(true);
   }, []);
@@ -577,6 +585,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     saveToStorage(TODO_KEY, todoTasks);
     saveToStorage(AVATAR_KEY, avatar);
     saveToStorage(BOOK_PREFS_KEY, bookPreferences);
+    saveToStorage(PRACTICE_KEY, practiceProgress);
 
     // Сервермен үндестіру: соңғы өзгерістен кейін 2,5 секундта бір рет жіберіледі
     if (!session || !stateLoadedRef.current) {
@@ -616,7 +625,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     todoTasks,
     treeStats,
     avatar,
-    bookPreferences
+    bookPreferences,
+    practiceProgress
   ]);
 
   const value = useMemo<AuthContextValue>(
@@ -640,6 +650,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       todoTasks,
       avatar,
       bookPreferences,
+      practiceProgress,
       isReady,
       refreshSession,
       logout: () => {
@@ -1166,6 +1177,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           )
         );
       },
+      completePractice: (taskKey) => {
+        setPracticeProgress((current) => (current.includes(taskKey) ? current : [...current, taskKey]));
+      },
       setAvatarLook: (patch) => {
         setAvatar((current) => normalizeAvatarLook({ ...current, ...patch }));
       },
@@ -1201,7 +1215,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       treeStats,
       dailyTestStats,
       avatar,
-      bookPreferences
+      bookPreferences,
+      practiceProgress
     ]
   );
 
