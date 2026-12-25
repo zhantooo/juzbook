@@ -151,7 +151,8 @@ export function OutputPane({ lang, state, onAnswer }: { lang: RunLang; state: Ru
             </div>
           ))}
           {tables.length ? (
-            <details open={!sql} key={sql ? "after" : "before"}>
+            // Сұраныс кесте шығармаса (INSERT, UPDATE), өзгерген дерекқордың өзі көрінеді
+            <details open={!sql?.some((item) => item.columns)} key={sql ? "after" : "before"}>
               <summary className="cursor-pointer text-sm font-semibold text-slate-900 dark:text-zinc-50">Дерекқордағы кестелер</summary>
               <div className="mt-3 space-y-4">
                 {tables.map((table) => (

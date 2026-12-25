@@ -14,6 +14,8 @@ export type PracticeCheck = {
   re?: string;
   result?: true;
   probe?: true;
+  /** Қадамның өз талабы: нәтиже дұрыс шықса, басқаша жазылған код та қабылданады */
+  soft?: true;
 };
 
 export type PracticeFiles = Record<string, string>;
@@ -24,11 +26,10 @@ export type PracticeRequest = {
   post?: Record<string, string>;
 };
 
-export type PracticeTask = {
+/** Тапсырманың өзегі: код, шешім, талап. Түсіндірмесі lib/practice/guides ішінде бөлек жазылады */
+export type AuthoredTask = {
   id: string;
   title: string;
-  /** Тапсырма мәтіні: `код` пен бос жолмен бөлінген азатжолдар */
-  text: string;
   /** Сабақтың бастапқы күйі. Бірінші файл — негізгі файл */
   files: PracticeFiles;
   solution: PracticeFiles;
@@ -46,14 +47,29 @@ export type PracticeTask = {
   answers?: { prompt?: string | null; confirm?: boolean };
 };
 
-export type PracticeSection = { title: string; tasks: PracticeTask[] };
+export type PracticeStep = {
+  /** Не істеу керек */
+  do: string;
+  /** Қалай жазылады: орнына қойылатын сөздері бар үлгі */
+  how: string;
+  /** Осы қадамды тексеретін талаптардың checks ішіндегі нөмірлері */
+  checks: number[];
+};
 
-export type PracticeTrack = {
+export type PracticeTask = AuthoredTask & {
+  /** Жаңа тег не команда не істейді */
+  about: string;
+  steps: PracticeStep[];
+};
+
+export type PracticeSection<T = PracticeTask> = { title: string; tasks: T[] };
+
+export type PracticeTrack<T = PracticeTask> = {
   id: string;
   title: string;
   description: string;
   lang: PracticeLang;
   /** Қай PDF конспект бойынша жасалды */
   source: string;
-  sections: PracticeSection[];
+  sections: PracticeSection<T>[];
 };

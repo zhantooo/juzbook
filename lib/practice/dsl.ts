@@ -1,4 +1,4 @@
-import type { PracticeCheck, PracticeFiles, PracticeTask } from "@/lib/practice/types";
+import type { AuthoredTask, PracticeCheck, PracticeFiles } from "@/lib/practice/types";
 
 const js = JSON.stringify;
 
@@ -31,16 +31,16 @@ export const code = (re: string, label: string): PracticeCheck => ({ label, re }
 
 export const test = (expression: string, label: string): PracticeCheck => ({ label, test: expression });
 
-export const result = (label = "Нәтиже дұрыс"): PracticeCheck => ({ label, result: true });
+export const result = (label = "Нәтижең «Керек нәтижемен» бірдей"): PracticeCheck => ({ label, result: true });
 
 export const probe = (label: string): PracticeCheck => ({ label, probe: true });
 
-type Draft = Omit<PracticeTask, "files" | "solution"> & {
+type Draft = Omit<AuthoredTask, "files" | "solution"> & {
   files?: PracticeFiles | string;
   solution: PracticeFiles | string;
 };
 
-const make = (main: string) => (draft: Draft): PracticeTask => ({
+const make = (main: string) => (draft: Draft): AuthoredTask => ({
   ...draft,
   files: typeof draft.files === "string" || !draft.files ? { [main]: draft.files ?? "" } : draft.files,
   solution: typeof draft.solution === "string" ? { [main]: draft.solution } : draft.solution
@@ -51,7 +51,7 @@ export const phpTask = make("main.php");
 export const sqlTask = make("query.sql");
 
 /** CSS жаттығуы: HTML дайын тұрады, оқушы style.css жазады */
-export function cssTask(draft: Omit<PracticeTask, "files" | "solution"> & { html: string; css?: string; solution: string }): PracticeTask {
+export function cssTask(draft: Omit<AuthoredTask, "files" | "solution"> & { html: string; css?: string; solution: string }): AuthoredTask {
   const { html, css = "", solution, ...rest } = draft;
   const page = `<link rel="stylesheet" href="style.css">\n${html}`;
   return {

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { PRACTICE_TRACKS, trackTasks } from "@/lib/practice";
+import { htmlGuide } from "@/lib/practice/guides/html";
+import { multimediaGuide } from "@/lib/practice/guides/multimedia";
+import { cssGuide } from "@/lib/practice/guides/css";
+import { javascriptGuide } from "@/lib/practice/guides/javascript";
+import { webGuide } from "@/lib/practice/guides/web";
+import { sqlGuide } from "@/lib/practice/guides/sql";
+import { accessGuide } from "@/lib/practice/guides/access";
+import { reportsGuide } from "@/lib/practice/guides/reports";
+import { formsGuide, phpGuide } from "@/lib/practice/guides/php";
 import { decodeShare, encodeShare } from "@/lib/practice/share";
 
 /**
@@ -23,6 +32,19 @@ const REQUIRED: Record<string, string> = {
     "SELECT DISTINCT FROM WHERE BETWEEN IN LIKE ORDER DESC ASC GROUP HAVING COUNT SUM AVG MIN MAX CREATE DATABASE TABLE AUTO_INCREMENT NOT NULL INT VARCHAR INSERT INTO VALUES UPDATE SET DELETE AND INNER LEFT RIGHT CROSS JOIN ON CONCAT LOCK UNLOCK TABLES READ WRITE",
   "PHP":
     "<?php echo printf mysql_connect mysql_error mysql_select_db mysql_query mysql_fetch_array mysql_close die exit while if else mysqli connect_errno connect_error real_connect mysqli_connect mysqli_connect_error mysqli_connect_errno mysqli_query mysqli_fetch_assoc mysqli_free_result mysqli_close prepare bind_param execute bind_result fetch $_POST PHP_SELF"
+};
+
+const GUIDES = {
+  html: htmlGuide,
+  multimedia: multimediaGuide,
+  css: cssGuide,
+  javascript: javascriptGuide,
+  web: webGuide,
+  sql: sqlGuide,
+  access: accessGuide,
+  reports: reportsGuide,
+  php: phpGuide,
+  forms: formsGuide
 };
 
 const all = PRACTICE_TRACKS.flatMap((track) => trackTasks(track).map((task) => ({ track, task })));
@@ -51,15 +73,42 @@ describe("практика тапсырмалары", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it("әр тапсырма толық: мәтіні, кеңесі, талабы бар, шешімі бастапқы кодтан өзге", () => {
+  it("әр тапсырма толық: түсіндірмесі, кеңесі, талабы бар, шешімі бастапқы кодтан өзге", () => {
     for (const { task } of all) {
-      expect(task.text && task.hint && task.covers.length && task.checks.length, task.id).toBeTruthy();
+      expect(task.about && task.hint && task.covers.length && task.checks.length, task.id).toBeTruthy();
       expect(task.solution, task.id).not.toEqual(task.files);
       for (const check of task.checks) {
         expect(Boolean(check.test ?? check.re ?? check.result ?? check.probe), `${task.id}: ${check.label}`).toBe(true);
         if (check.re) expect(() => new RegExp(check.re as string, "iu"), task.id).not.toThrow();
         if (check.probe) expect(task.probe, task.id).toBeTruthy();
       }
+    }
+  });
+});
+
+describe("тапсырма қадамдары", () => {
+  it("әр қадамда не істеу керегі, үлгісі және талабы бар, бірде-бір талап қадамсыз қалмайды", () => {
+    for (const { task } of all) {
+      expect(task.steps.flatMap((step) => step.checks), task.id).toEqual(task.checks.map((_, index) => index));
+      for (const step of task.steps) {
+        expect(step.do.length > 10 && step.how.trim() && step.checks.length, `${task.id}: ${step.do}`).toBeTruthy();
+      }
+    }
+  });
+
+  it("жазылу үлгісі дайын шешімді тұтас бермейді", () => {
+    const flat = (value: string) => value.replace(/\s+/g, "");
+    const leaks = all.filter(({ task }) => {
+      const answer = Object.entries(task.solution).find(([name, code]) => code !== task.files[name])?.[1] ?? "";
+      return task.steps.length > 1 && task.steps.some((step) => flat(step.how) === flat(answer));
+    });
+    expect(leaks.map(({ task }) => task.id)).toEqual([]);
+  });
+
+  it("нұсқауда артық тапсырма жоқ", () => {
+    for (const [trackId, guides] of Object.entries(GUIDES)) {
+      const track = PRACTICE_TRACKS.find((item) => item.id === trackId)!;
+      expect(Object.keys(guides).sort(), trackId).toEqual(trackTasks(track).map((task) => task.id).sort());
     }
   });
 });

@@ -2,7 +2,7 @@ import { buildPreview } from "@/lib/practice/preview";
 import { runPhp, runSql, type SqlOutcome, type SqlResult } from "@/lib/practice/runner";
 import type { PracticeFiles, PracticeLang, PracticeTask } from "@/lib/practice/types";
 
-export type CheckOutcome = { passed: boolean; results: boolean[]; error: string | null };
+export type CheckOutcome = { passed: boolean; results: boolean[]; error: string | null; /** Нәтиже үлгіден несімен өзгеше */ note: string | null };
 
 const IFRAME_LIMIT_MS = 6_000;
 
@@ -71,6 +71,37 @@ function sameRows(actual: SqlResult | undefined, expected: SqlResult | undefined
   return actual.columns?.length === expected.columns?.length && lines(actual).join("\n") === lines(expected).join("\n");
 }
 
+/** «Дұрыс емес» деген аз: оқушы айырмасы неде екенін көруі керек */
+function describeRows(actual: SqlResult | undefined, expected: SqlResult | undefined): string {
+  if (!actual?.columns) {
+    return "Сұранысың әзірге кесте шығармай тұр. SELECT сұранысы керек.";
+  }
+  const columns = [actual.columns.length, expected?.columns?.length ?? 0];
+  if (columns[0] !== columns[1]) {
+    return `Сенің нәтижеңде ${columns[0]} баған шықты, керегі ${columns[1]}.`;
+  }
+  const rows = [actual.rows?.length ?? 0, expected?.rows?.length ?? 0];
+  if (rows[0] !== rows[1]) {
+    return `Сенің нәтижеңде ${rows[0]} жол шықты, керегі ${rows[1]}.`;
+  }
+  return sameRows(actual, expected, false)
+    ? "Жолдары дұрыс, бірақ реті басқа. Сұрыптауын қара."
+    : "Баған мен жол саны дұрыс, бірақ мәндері басқа. Бағандардың реті мен шартын қара.";
+}
+
+function describeText(actual: string, expected: string): string {
+  if (!actual) {
+    return "Код әзірге бетке ештеңе шығармай тұр.";
+  }
+  let same = 0;
+  while (same < actual.length && actual[same] === expected[same]) same++;
+  const from = Math.max(0, same - 15);
+  const part = (value: string) => `${from ? "…" : ""}${value.slice(from, from + 50)}${value.length > from + 50 ? "…" : ""}`;
+  return `Сенде шыққаны: «${part(actual)}». Керегі: «${part(expected)}».`;
+}
+
+const PROBE_NOTE = "Кестедегі дерек керек нәтижемен бірдей емес. «Керек нәтиже» қойындысындағы кестемен салыстыр.";
+
 const plainText = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 
 export async function checkTask(task: PracticeTask, lang: PracticeLang, files: PracticeFiles): Promise<CheckOutcome> {
@@ -83,12 +114,14 @@ export async function checkTask(task: PracticeTask, lang: PracticeLang, files: P
   let evaluated: boolean[] = [];
   let resultOk = false;
   let probeOk = false;
+  let resultNote = "";
 
   if (lang === "sql") {
     const run = (code: string): Promise<SqlOutcome> => runSql({ code, database: task.database, probe: task.probe });
     const mine = await run(files[main]);
     const expected = await run(task.solution[main]);
     error = mine.error;
+    resultNote = describeRows(lastTable(mine.results), lastTable(expected.results));
     resultOk = !error && sameRows(lastTable(mine.results), lastTable(expected.results), /order\s+by/i.test(task.solution[main]));
     probeOk = !error && JSON.stringify(mine.probe) === JSON.stringify(expected.probe);
   } else if (lang === "php") {
@@ -113,22 +146,30 @@ export async function checkTask(task: PracticeTask, lang: PracticeLang, files: P
     const mine = await run(files);
     const expected = await run(task.solution);
     error = mine.failure;
-    resultOk = !error && mine.outputs.map(plainText).join("\n") === expected.outputs.map(plainText).join("\n");
+    const [shown, wanted] = [mine, expected].map((run) => run.outputs.map(plainText).join("\n"));
+    resultNote = describeText(shown, wanted);
+    resultOk = !error && shown === wanted;
     probeOk = !error && JSON.stringify(mine.probe) === JSON.stringify(expected.probe);
     evaluated = await evaluateInFrame(mine.outputs[0] ?? "", files, tests, task, mine.outputs);
   } else {
     evaluated = await evaluateInFrame(files["index.html"] ?? files[main], files, tests, task);
   }
 
+  const needsResult = task.checks.some((check) => check.result);
+  const needsProbe = task.checks.some((check) => check.probe);
+  // Дұрыс нәтижеге басқа жолмен жеткен оқушыны үлгідегі жазуға мәжбүрлемейміз
+  const reached = (needsResult || needsProbe) && (!needsResult || resultOk) && (!needsProbe || probeOk);
+
   let testIndex = 0;
   const results = task.checks.map((check) => {
     const parts: boolean[] = [];
     if (check.test) parts.push(evaluated[testIndex++] ?? false);
-    if (check.re) parts.push(matches(check.re));
+    if (check.re) parts.push(matches(check.re) || Boolean(check.soft && reached));
     if (check.result) parts.push(resultOk);
     if (check.probe) parts.push(probeOk);
     return parts.length > 0 && parts.every(Boolean);
   });
 
-  return { passed: !error && results.every(Boolean), results, error };
+  const note = error ? null : needsProbe && !probeOk ? PROBE_NOTE : needsResult && !resultOk ? resultNote : null;
+  return { passed: !error && results.every(Boolean), results, error, note };
 }

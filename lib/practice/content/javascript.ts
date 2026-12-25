@@ -1,5 +1,5 @@
 import { code, has, htmlTask as task, test, text } from "@/lib/practice/dsl";
-import type { PracticeTrack } from "@/lib/practice/types";
+import type { AuthoredTask, PracticeTrack } from "@/lib/practice/types";
 
 type EventDraft = {
   id: string;
@@ -21,7 +21,6 @@ const eventTask = (draft: EventDraft) =>
   task({
     id: draft.id,
     title: draft.title,
-    text: `\`${draft.name}\`: ${draft.when}\n\n${draft.task}`,
     files: draft.files,
     solution: draft.solution,
     hint: `Тегке \`${draft.name.toLowerCase()}="..."\` атрибутын қос. Қос тырнақшаның ішіндегі мәтінге апостроф қолдан.`,
@@ -32,7 +31,7 @@ const eventTask = (draft: EventDraft) =>
     ]
   });
 
-export const javascriptTrack: PracticeTrack = {
+export const javascriptTrack: PracticeTrack<AuthoredTask> = {
   id: "javascript",
   title: "JavaScript",
   description: "Скриптті бетке қосу, document.write, alert, prompt, confirm, функция және он төрт оқиға өңдегіш.",
@@ -45,7 +44,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "script-body",
           title: "Ішкі скрипт",
-          text: "Скрипт `<script type=\"text/javascript\">` тегінің ішіне жазылады. `document.write()` бетке мәтін шығарады.\n\n`<body>` ішінде `Бұл Javascript мәтіні` сөзін скриптпен шығар.",
           files: "<html>\n<body>\n\n<br>Бұл қалыпты HTML құжат\n</body>\n</html>",
           solution: '<html>\n<body>\n<script type="text/javascript">\n  document.write("Бұл Javascript мәтіні");\n</script>\n<br>Бұл қалыпты HTML құжат\n</body>\n</html>',
           hint: "Мәтін тырнақшада тұрады, команда нүктелі үтірмен аяқталады.",
@@ -55,7 +53,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "script-head",
           title: "Скрипт head ішінде",
-          text: "Скриптті `<head>` ішіне де қоюға болады. Онда ол бет көрінгенге дейін орындалады.\n\n`<head>` ішіне `Hello, World!` хабарламасын шығаратын `alert()` жаз.",
           files: "<html>\n<head>\n  <title>Hello</title>\n\n</head>\n<body>\n</body>\n</html>",
           solution: "<html>\n<head>\n  <title>Hello</title>\n  <script>\n    alert('Hello, World!');\n  </script>\n</head>\n<body>\n</body>\n</html>",
           hint: "`type` жазу міндетті емес, JavaScript әдепкі тіл.",
@@ -65,7 +62,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "script-src",
           title: "Сыртқы скрипт",
-          text: "Скриптті `.js` файлына бөліп, `src` атрибутымен қосады.\n\n`myscript.js` файлында `document.write(\"Бұл JavaScript!\");` жаз да, оны `index.html` бетіне қос.",
           files: { "index.html": "<html>\n<head>\n\n</head>\n<body>\n</body>\n</html>", "myscript.js": "" },
           solution: { "index.html": '<html>\n<head>\n  <script src="myscript.js"></script>\n</head>\n<body>\n</body>\n</html>', "myscript.js": 'document.write("Бұл JavaScript!");' },
           hint: "Екі файлды да толтыр. `.js` файлының ішінде `<script>` тегі жазылмайды.",
@@ -75,7 +71,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "script-language",
           title: "language атрибуты мен ескі браузер",
-          text: "`language` атрибутын кейін `type` алмастырды. Ескі браузер кодты мәтін қылып шығармауы үшін скрипт `<!--` және `// -->` арасына алынатын.\n\n`language=\"javascript\"` атрибуты бар скрипт жаз, ішіндегі кодты осы белгілермен қорша. Код `Сәлем` сөзін `document.write()` арқылы шығарсын.",
           solution: '<script language="javascript">\n<!--\n  document.write("Сәлем");\n// -->\n</script>',
           hint: "`<!--` скрипттің бірінші жолы, `// -->` соңғы жолы.",
           covers: ["<script language>", "<!-- // -->"],
@@ -84,7 +79,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "noscript",
           title: "noscript",
-          text: "Браузер JavaScript-ті қолдамаса, `<noscript>` ішіндегі мәтін көрінеді.\n\n`<noscript>` ішіне ортаға тураланған азатжол жаз: `Сіздің браузер JavaScript-ті қолдамайды`.\n\nСенің браузерің қолдайды, сондықтан нәтижеде мәтін көрінбейді.",
           files: "<html>\n<body>\n\n</body>\n</html>",
           solution: '<html>\n<body>\n<noscript>\n  <p align="center">Сіздің браузер JavaScript-ті қолдамайды</p>\n</noscript>\n</body>\n</html>',
           hint: "`<p align=\"center\">` тегі `<noscript>` ішінде тұрады.",
@@ -99,7 +93,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "writeln",
           title: "document.writeln()",
-          text: "`document.writeln()` мәтіннен кейін жаңа жолға көшіреді. Ол `<pre>` тегінің ішінде көрінеді.\n\n`<pre>` ішіндегі скриптпен `Алматы`, `Астана` сөздерін екі `writeln()` арқылы екі жолға шығар.",
           files: "<pre>\n<script>\n\n</script>\n</pre>",
           solution: '<pre>\n<script>\n  document.writeln("Алматы");\n  document.writeln("Астана");\n</script>\n</pre>',
           hint: "`write()` қолдансаң, екеуі бір жолда қалады.",
@@ -109,7 +102,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "write-html",
           title: "Скриптпен тег шығару",
-          text: "`document.write()` ішіне HTML тегін де жазуға болады.\n\nСкриптпен `JUZ40` деген `<h1>` тақырып пен `<b>` ішіндегі `қою мәтін` шығар.",
           files: "<script>\n\n</script>",
           solution: '<script>\n  document.write("<h1>JUZ40</h1>");\n  document.write("<b>қою мәтін</b>");\n</script>',
           hint: 'Тегті тырнақша ішіне жаз: `document.write("<h1>JUZ40</h1>");`.',
@@ -119,7 +111,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "prompt",
           title: "prompt()",
-          text: "`result = prompt(title, default)` енгізу өрісі бар терезе ашады. OK басылса, енгізілген мәтін, Cancel басылса `null` қайтады.\n\nПайдаланушыдан `Сіздің есіміңіз кім?` деп сұра, әдепкі мәні `Оқушы` болсын. Жауабын `Сәлем, ` сөзінен кейін бетке шығар.",
           files: "<script>\n\n</script>",
           solution: '<script>\n  var result = prompt("Сіздің есіміңіз кім?", "Оқушы");\n  document.write("Сәлем, " + result);\n</script>',
           hint: "Нәтижені айнымалыға сақта, кейін `+` арқылы біріктір.",
@@ -130,7 +121,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "prompt-null",
           title: "prompt() және null",
-          text: "Пайдаланушы Cancel немесе Esc басса, `prompt()` `null` қайтарады.\n\n`Қалаңыз?` деп сұра. Жауап `null` болса, `Енгізу тоқтатылды` деп, әйтпесе қаланың атын бетке шығар.",
           files: "<script>\n\n</script>",
           solution: '<script>\n  var city = prompt("Қалаңыз?");\n  if (city === null) {\n    document.write("Енгізу тоқтатылды");\n  } else {\n    document.write(city);\n  }\n</script>',
           hint: "`if (city === null) { ... } else { ... }`. Іске қосқанда Cancel басып көр.",
@@ -141,7 +131,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "confirm",
           title: "confirm()",
-          text: "`confirm(question)` OK мен Cancel батырмасы бар терезе ашады. OK `true`, Cancel `false` қайтарады.\n\n`Сіз IT маманы болғыңыз келе ме?` деп сұрап, қайтқан мәнді бетке `document.write()` арқылы шығар.",
           files: "<script>\n\n</script>",
           solution: '<script>\n  var result = confirm("Сіз IT маманы болғыңыз келе ме?");\n  document.write(result);\n</script>',
           hint: "`var result = confirm(\"...\");`",
@@ -152,7 +141,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "confirm-link",
           title: "Жоюды растау",
-          text: "Тегтің ішіндегі `onclick=\"return confirm(...)\"` сілтеменің ашылуын растатады: Cancel басылса, сілтеме ашылмайды.\n\n`Жою` сілтемесіне `Сіз сенімдісіз бе?` сұрағын қос.",
           files: '<a href="delete.php">Жою</a>',
           solution: "<a href=\"delete.php\" onclick=\"return confirm('Сіз сенімдісіз бе?');\">Жою</a>",
           hint: "`return` сөзі болмаса, Cancel сілтемені тоқтатпайды.",
@@ -163,7 +151,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "button",
           title: "Батырма жасау",
-          text: "Батырма `<input type=\"button\">` арқылы жасалады: `value` жазуы, `name` аты.\n\nЖазуы `жай батырма`, аты `simple_butt` болатын батырма жаз. Басқанда `Сіз батырманы бастыңыз` хабарламасы шықсын.",
           solution: "<input type=\"button\" value=\"жай батырма\" name=\"simple_butt\" onclick=\"alert('Сіз батырманы бастыңыз');\">",
           hint: "`alert()` қос тырнақшада, ал оның ішіндегі мәтін апострофта тұрады.",
           covers: ['<input type="button">'],
@@ -172,7 +159,6 @@ export const javascriptTrack: PracticeTrack = {
         task({
           id: "function",
           title: "Өз функцияңды жазу",
-          text: "Кодты бөлек функцияға шығаруға болады: `function аты(параметр) { ... }`.\n\n`bring_alert(txt)` функциясын жаз, ол берілген мәтінді `alert()` арқылы шығарсын. Екі батырма оны `Бірінші` және `Екінші` мәтінімен шақырсын.",
           solution: "<script language=\"javascript\">\n  function bring_alert(txt) {\n    alert(txt);\n  }\n</script>\n<input type=\"button\" value=\"1\" onclick=\"bring_alert('Бірінші');\">\n<input type=\"button\" value=\"2\" onclick=\"bring_alert('Екінші');\">",
           hint: "Функция ішінде `alert(txt);`, батырмада `onclick=\"bring_alert('Бірінші');\"`.",
           covers: ["function"],
