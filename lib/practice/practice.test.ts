@@ -113,6 +113,17 @@ describe("тапсырма қадамдары", () => {
   });
 });
 
+describe("толық бет", () => {
+  it("HTML, CSS, JS тапсырмалары DOCTYPE пен html, head, body бар беттен басталады", () => {
+    const own = ["html/structure", "html/doctype", "multimedia/frameset-cols", "multimedia/frameset-rows"];
+    const bare = all.filter(({ track, task }) => {
+      const page = task.files["index.html"];
+      return track.lang === "web" && !own.includes(`${track.id}/${task.id}`) && !/^<!DOCTYPE html>\n<html>[\s\S]*<head>[\s\S]*<\/head>\n<body[^>]*>[\s\S]*<\/body>\n<\/html>$/.test(page);
+    });
+    expect(bare.map(({ track, task }) => `${track.id}/${task.id}`)).toEqual([]);
+  });
+});
+
 describe("кодпен бөлісу", () => {
   it("қазақша мәтін сілтеме арқылы өзгеріссіз өтеді", () => {
     const value = { lang: "python", files: { "main.py": 'print("Сәлем, әлем 🙂")' } };

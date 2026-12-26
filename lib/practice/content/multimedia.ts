@@ -270,7 +270,7 @@ export const multimediaTrack: PracticeTrack<AuthoredTask> = {
         task({
           id: "frameset-rows",
           title: "Көлденең бөлу және ішкі frameset",
-          files: { "index.html": "", "top.htm": "<h2>Мектеп сайты</h2>", "panel.htm": "<h3>Мәзір</h3>", "home1.htm": "<h1>Басты бет</h1>" },
+          files: { "index.html": "<html>\n<head>\n  <meta charset=\"utf-8\">\n  <title>Менің бетім</title>\n</head>\n\n</html>", "top.htm": "<h2>Мектеп сайты</h2>", "panel.htm": "<h3>Мәзір</h3>", "home1.htm": "<h1>Басты бет</h1>" },
           solution: { "index.html": '<frameset rows="100,*">\n  <frame src="top.htm">\n  <frameset cols="30%,*">\n    <frame src="panel.htm">\n    <frame src="home1.htm">\n  </frameset>\n</frameset>', "top.htm": "<h2>Мектеп сайты</h2>", "panel.htm": "<h3>Мәзір</h3>", "home1.htm": "<h1>Басты бет</h1>" },
           hint: "Сыртқы `rows=\"100,*\"` ішінде бір `<frame>` және бір `<frameset>` болады.",
           covers: ["<frameset rows>", "ішкі <frameset>"],

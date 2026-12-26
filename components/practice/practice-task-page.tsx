@@ -67,6 +67,9 @@ export function PracticeTaskPage({
   const current = results ? firstOpen(results) : 0;
   const passedSteps = results ? task.steps.filter((step) => step.checks.every((item) => results[item])).length : 0;
   const targets = Object.keys(task.files).filter((name) => task.files[name] !== task.solution[name]);
+  // Бет қаңқасы дайын тұрса, оқушыға оның дәл қай жеріне жазатыны айтылады
+  const outsideBody = (name: string, code: string) => (/\.(html|php)$/.test(name) ? code.replace(/(<body[^>]*>)[\s\S]*(<\/body>)/i, "$1$2") : "");
+  const inBody = targets.length === 1 && /<body/i.test(task.files[targets[0]]) && outsideBody(targets[0], task.files[targets[0]]) === outsideBody(targets[0], task.solution[targets[0]]);
   const hrefOf = (id: string) => `/practice/${track.id}/${id}`;
 
   useEffect(() => {
@@ -159,7 +162,7 @@ export function PracticeTaskPage({
                   <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[0.9em] text-slate-900 dark:bg-zinc-800 dark:text-zinc-100">{name}</code>
                 </span>
               ))}{" "}
-              {targets.length > 1 ? "файлдарына" : "файлына"} жазасың. Дайын болғанда қандай болатынын «Керек нәтиже» қойындысынан көр.
+              {targets.length > 1 ? "файлдарына" : inBody ? "файлындағы <body> мен </body> арасына" : "файлына"} жазасың. Дайын болғанда қандай болатынын «Керек нәтиже» қойындысынан көр.
             </p>
 
             <div className="mt-6 flex items-baseline justify-between gap-3">
@@ -251,7 +254,7 @@ export function PracticeTaskPage({
           </div>
         </div>
 
-        <nav aria-label="Тапсырмалар" className="mt-8 border-t border-slate-200 pt-6 dark:border-zinc-800">
+        <nav aria-label="Тапсырмалар" className="mt-8 rounded-panel border border-slate-200 bg-white p-5 sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {previous ? (
               <Link href={hrefOf(previous.id)} className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-sky-700 dark:text-zinc-200 dark:hover:text-cyan-300">

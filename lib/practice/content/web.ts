@@ -62,9 +62,9 @@ export const webTrack: PracticeTrack<AuthoredTask> = {
         task({
           id: "full-page",
           title: "Қорытынды: толық бет",
-          files: "",
+          files: "<html>\n<head>\n  <meta charset=\"utf-8\">\n  \n</head>\n<body>\n  \n</body>\n</html>",
           solution: '<html>\n<head>\n  <meta charset="utf-8">\n  <title>Менің сайтым</title>\n</head>\n<body>\n  <h1>Менің сайтым</h1>\n  <a href="index.html">Басты бет</a>\n  <a href="suret.html">Суреттер</a>\n  <p>Сайтыма қош келдіңіз!</p>\n  <img src="picture.jpg" alt="Алатау">\n  <hr>\n  <a href="mailto:mektep@example.kz">Маған жазыңыз</a>\n</body>\n</html>',
-          hint: "Алдымен `<html>`, `<head>`, `<body>` қаңқасын жазып ал.",
+          hint: "`<title>` тегі `<head>` ішіне, қалғаны `<body>` ішіне жазылады.",
           covers: ["сайтты программалау"],
           checks: [
             test('norm(doc.title) !== ""', "`<title>` бар"),

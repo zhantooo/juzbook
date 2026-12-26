@@ -1,4 +1,4 @@
-import { code, count, has, htmlTask as task, test, text } from "@/lib/practice/dsl";
+import { bareHtmlTask, code, count, has, htmlTask as task, test, text } from "@/lib/practice/dsl";
 import type { AuthoredTask, PracticeTrack } from "@/lib/practice/types";
 
 const listTask = (id: string, type: string, title: string) =>
@@ -24,10 +24,11 @@ export const htmlTrack: PracticeTrack<AuthoredTask> = {
     {
       title: "Құжат құрылымы",
       tasks: [
-        task({
+        bareHtmlTask({
           id: "structure",
           title: "Бірінші бет",
-          solution: "<html>\n<head>\n  <title>Менің бетім</title>\n</head>\n<body>\n  Сәлем, JUZ40!\n</body>\n</html>",
+          files: "<!DOCTYPE html>\n",
+          solution: "<!DOCTYPE html>\n<html>\n<head>\n  <title>Менің бетім</title>\n</head>\n<body>\n  Сәлем, JUZ40!\n</body>\n</html>",
           hint: "Реті: `<html>`, оның ішінде `<head>` (ішінде `<title>`), содан кейін `<body>`. Әр тегті жабуды ұмытпа.",
           covers: ["<html>", "<head>", "<title>", "<body>"],
           checks: [
@@ -47,7 +48,7 @@ export const htmlTrack: PracticeTrack<AuthoredTask> = {
           covers: ["<meta charset>"],
           checks: [has('head > meta[charset="utf-8" i]', '`<head>` ішінде `<meta charset="utf-8">` бар')]
         }),
-        task({
+        bareHtmlTask({
           id: "doctype",
           title: "DOCTYPE және http-equiv",
           files: "\n<html>\n<head>\n  <title>Толық құжат</title>\n\n</head>\n<body>\n  Сәлем!\n</body>\n</html>",
