@@ -67,8 +67,8 @@ export const phpTrack: PracticeTrack<AuthoredTask> = {
         task({
           id: "html-php",
           title: "HTML ішіндегі PHP",
-          files: "<html>\n<body>\n  <h1></h1>\n</body>\n</html>",
-          solution: "<html>\n<body>\n  <h1><?php echo 7 * 6; ?></h1>\n</body>\n</html>",
+          files: "<!DOCTYPE html>\n<html>\n<body>\n  <h1></h1>\n</body>\n</html>",
+          solution: "<!DOCTYPE html>\n<html>\n<body>\n  <h1><?php echo 7 * 6; ?></h1>\n</body>\n</html>",
           hint: "`<h1><?php echo ...; ?></h1>`",
           covers: ["HTML ішіндегі PHP"],
           checks: [code("<h1>\\s*<\\?", "PHP коды `<h1>` ішінде"), test('norm(doc.querySelector("h1")?.textContent || "") === "42"', "Браузерге дайын 42 саны келді"), code("7\\s*\\*\\s*6", "Нәтижені PHP есептеді")]

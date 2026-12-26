@@ -43,9 +43,9 @@ export const multimediaGuide: TrackGuide = {
   "body-background": guide("`<body>` тегінің `background` атрибуты суретті қайталап, бүкіл беттің фонын толтырады.", step("`<body>` тегіне `background` қос, мәні: `fon.jpg`.", '<body background="сурет.jpg">')),
   "img-map": guide(
     "Сурет-картада суреттің әр бөлігі бөлек сілтеме болады. Бөліктердің координаты `<map>` ішінде дайын тұр.",
-    step("Бірінші жолдағы `<img>` тегін картаға байла: `usemap` мәні `#karta`.", '<img src="map.jpg" usemap="#картаның аты">'),
+    step("Бірінші `<img>` тегін картаға байла: `usemap` мәні `#karta`.", '<img src="map.jpg" usemap="#картаның аты">'),
     step("Дайын тұрған `<map name=\"karta\">` бөлігін өзгертпе.", '<map name="картаның аты">'),
-    step("Беттің соңына `server.php` сілтемесін жаз. Ішіне тағы бір `map.jpg` суретін қойып, оған мәнсіз `ismap` атрибутын қос.", '<a href="файл.php"><img src="сурет.jpg" ismap></a>')
+    step("`</body>` жолының алдына `server.php` сілтемесін жаз. Ішіне тағы бір `map.jpg` суретін қойып, оған мәнсіз `ismap` атрибутын қос.", '<a href="файл.php"><img src="сурет.jpg" ismap></a>')
   ),
   bgsound: guide(
     `\`<bgsound>\` бет ашылғанда фонда дыбыс ойнатады. \`loop\` неше рет ойнайтынын айтады.${OLD}`,
@@ -138,7 +138,7 @@ export const multimediaGuide: TrackGuide = {
   ),
   "frameset-rows": guide(
     "`rows` терезені көлденең жолдарға бөледі. Бір бөлікті қайта бөлу үшін `<frame>` орнына екінші `<frameset>` жазылады.",
-    step("`<frameset>` жаз, `rows` мәні `100,*`: жоғарғы жол 100 пиксель, төменгісі қалғаны.", '<frameset rows="сан,*">\n\n</frameset>'),
+    step("`</head>` тегінен кейінгі бос жолға `<frameset>` жаз, `rows` мәні `100,*`: жоғарғы жол 100 пиксель, төменгісі қалғаны.", '<frameset rows="сан,*">\n\n</frameset>'),
     step("Ішіне бірінші `<frame>` жаз: `top.htm`.", '<frame src="бет.htm">'),
     step("Оның астына екінші `<frameset>` жаз, `cols` мәні `30%,*`. Ішіне екі `<frame>`: `panel.htm`, `home1.htm`.", '<frameset cols="сан%,*">\n  <frame src="бет.htm">\n  <frame src="бет.htm">\n</frameset>')
   )

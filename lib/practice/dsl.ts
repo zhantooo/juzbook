@@ -1,3 +1,4 @@
+import { asPage } from "@/lib/practice/page";
 import type { AuthoredTask, PracticeCheck, PracticeFiles } from "@/lib/practice/types";
 
 const js = JSON.stringify;
@@ -46,14 +47,22 @@ const make = (main: string) => (draft: Draft): AuthoredTask => ({
   solution: typeof draft.solution === "string" ? { [main]: draft.solution } : draft.solution
 });
 
-export const htmlTask = make("index.html");
+/** Беттің бөліктері де, шешімі де толық құжат болып беріледі. Фрейм ішінде ашылатын қосымша беттер сол күйінде қалады */
+const wrapPage = (files: PracticeFiles): PracticeFiles => ({ ...files, "index.html": asPage(files["index.html"]) });
+/** Беттің қаңқасын оқушы өзі жазатын тапсырмаларға */
+export const bareHtmlTask = make("index.html");
+
+export const htmlTask = (draft: Draft): AuthoredTask => {
+  const task = bareHtmlTask(draft);
+  return { ...task, files: wrapPage(task.files), solution: wrapPage(task.solution) };
+};
 export const phpTask = make("main.php");
 export const sqlTask = make("query.sql");
 
 /** CSS жаттығуы: HTML дайын тұрады, оқушы style.css жазады */
 export function cssTask(draft: Omit<AuthoredTask, "files" | "solution"> & { html: string; css?: string; solution: string }): AuthoredTask {
   const { html, css = "", solution, ...rest } = draft;
-  const page = `<link rel="stylesheet" href="style.css">\n${html}`;
+  const page = asPage(`<link rel="stylesheet" href="style.css">\n${html}`);
   return {
     ...rest,
     files: { "style.css": css, "index.html": page },
